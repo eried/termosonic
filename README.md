@@ -6,7 +6,7 @@
 
 *All pictures here show the built-in example. It is computed, not measured.*
 
-> **Alpha.** Recording works on one Windows PC with the two devices below. The installer, real phones and the Mac are not tested yet. Expect changes.
+> **Alpha.** Recording was tested on one Windows PC with the two devices below. Other cameras and microphones, the installer, real phones and the Mac are not tested yet. Expect changes.
 
 ## What it does
 
@@ -14,12 +14,14 @@
 - **Analyse.** Finds the loudest, hottest, coldest and repeating places, and what warmed first or fastest. It also says what is doubtful.
 - **Measure.** Points, lines, boxes and circles read heat and sound at the same place, over the whole recording.
 - **Listen.** Makes sound up to 100 kHz audible.
+- **Edit.** Add a phone video or the sound of another microphone. The app lines them up by what they hear and show. Move, trim and split them.
 - **Video and report.** Keyframes, captions and graphs, saved as MP4. A report to print or keep as PDF.
 - **Your files stay with you.** No account, no cloud. Recorded files are never changed.
 
 | | |
 |---|---|
 | ![Analyse](docs/pictures/analyse.png) | ![Mix](docs/pictures/mix.png) |
+| ![Edit: every stream on a line of its own](docs/pictures/edit.png) | ![Video](docs/pictures/video.png) |
 
 ## Try it
 
@@ -41,7 +43,7 @@ How to build the programs: [docs/BUILD.md](docs/BUILD.md) and [docs/ANDROID.md](
 
 ## How it reads the devices
 
-Recording was made for two devices:
+Recording takes any camera and up to four microphones of the PC. Two special devices are known:
 
 - **Fotric TD2 Geek**, a sound camera with many microphones. It is on USB as an FTDI chip. The program starts and stops the stream and sets the frequency band, then gets sound at 200 kHz and 25 sound pictures per second. It changes no setting that the device keeps.
 - **HIKMICRO Mini2 V2**, a heat camera. To the PC it is an ordinary USB camera. Each frame also carries the raw heat picture, 256 × 192 points, which becomes °C with the camera's own readings.

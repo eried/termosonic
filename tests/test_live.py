@@ -1,6 +1,7 @@
 """Offline tests of the live source and its server. No device: the source is made up. Run: python -m unittest discover tests"""
 import io
 import json
+import socket
 import sys
 import tempfile
 import threading
@@ -9,8 +10,8 @@ import unittest
 import zipfile
 import urllib.error
 import urllib.request
+import wave
 from functools import partial
-from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
@@ -41,8 +42,16 @@ class LiveServer(unittest.TestCase):
         self.raw.write_bytes(b"".join(bytes([i]) * sl.SUMMARY + b"S" * 16 + bytes(sl.FRAME - sl.SUMMARY - 16) for i in (1, 2)))
         self.addCleanup(setattr, sl.PretendHeat, "source", None)
         sl.PretendHeat.source = self.raw
-        self.live = sl.Live(Path(self.dir.name), self.source, None, sl.PretendHeat, lambda: ["heat"])
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), partial(sw.Handler, folder=Path(self.dir.name), live=self.live))
+        wav = Path(self.dir.name) / "hum.wav"
+        with wave.open(str(wav), "wb") as w:
+            w.setparams((1, 2, sl.MIC_RATE, 0, "NONE", ""))
+            w.writeframes(bytes(range(200)) * 480)
+        self.film = Path(self.dir.name) / "film"
+        self.film.write_bytes(b"\xff\xd8\xff\xe0one\xff\xd9\xff\xd8\xff\xe0two\xff\xd9")
+        sl.PretendMic.source, sl.PretendPictures.source = wav, self.film
+        there = [{"id": k + n, "kind": k, "name": f"My {k}{n}"} for k, n in (("sound", ""), ("heat", ""), ("camera", ""), ("mic", "1"), ("mic", "2"))]
+        self.live = sl.Live(Path(self.dir.name), self.source, sl.PretendPictures, sl.PretendHeat, sl.PretendMic, lambda: there)
+        self.server = sw.Server(("127.0.0.1", 0), partial(sw.Handler, folder=Path(self.dir.name), live=self.live))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_port}/api/live/"
 
@@ -72,8 +81,30 @@ class LiveServer(unittest.TestCase):
         e.exception.close()
         self.assertEqual(e.exception.code, code)
 
+    def test_a_port_serves_one_program_only(self):
+        with self.assertRaises(OSError):
+            sw.Server(("127.0.0.1", self.server.server_port), sw.Handler).server_close()
+
+    def test_many_files_at_once(self):
+        def ask(at_once, answers):
+            with socket.create_connection(("127.0.0.1", self.server.server_port), timeout=10) as s:
+                at_once.wait()
+                s.sendall(b"GET /model.js HTTP/1.0\r\nHost: localhost\r\n\r\n")
+                answers.append(s.recv(12))
+
+        answers = []
+        for _ in range(20):
+            at_once = threading.Barrier(24)
+            threads = [threading.Thread(target=ask, args=(at_once, answers)) for _ in range(24)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual(answers, [b"HTTP/1.0 200"] * 480)
+        self.assertGreaterEqual(sw.Server.request_queue_size, 64)
+
     def test_another_site_cannot_start_the_device(self):
-        good = {"seconds": 1, "band": [10000, 20000], "parts": ["sound"]}
+        good = {"seconds": 1, "band": [10000, 20000], "use": {"sound": "sound"}}
         self.refused(403, "start", good, **{"X-Stethotherm": ""})
         self.refused(403, "start", good, Origin="http://evil.example")
         self.refused(403, "start", good, Host="evil.example")
@@ -82,15 +113,15 @@ class LiveServer(unittest.TestCase):
     def test_bad_values_never_reach_the_device(self):
         for body in ({"seconds": 1, "band": [1000, 20000]}, {"seconds": 1, "band": [10000, 60000]}, {"seconds": 1, "band": [10000, 11000]},
                      {"seconds": 1, "band": [float("nan"), 20000]}, {"seconds": 999, "band": [10000, 20000]}, {"band": [10000, 20000]}, {"seconds": 1, "band": 5}):
-            self.refused(409, "start", {"parts": ["sound"]} | body)
-        for parts in ([], ["firmware"]):
-            self.refused(409, "start", {"seconds": 1, "band": [10000, 20000], "parts": parts})
+            self.refused(409, "start", {"use": {"sound": "sound"}} | body)
+        for use in ({}, [], None, {"sound": "firmware"}, {"sound": "heat"}, {"heat": "camera"}, {"camera": "mic1"}, {"camera": "camera"}, {"mics": ["camera"]}, {"mics": ["mic1", "mic1"]}, {"mics": "mic1"}):
+            self.refused(409, "start", {"seconds": 1, "band": [10000, 20000], "use": use})
         self.refused(409, "band", {"band": [10000, 20000]})  # nothing is running
         self.assertIsNone(self.live.thread)
 
     def test_band_stop_and_saved_file(self):
-        r = self.post("start", {"seconds": 20, "band": [10000, 20000], "parts": ["sound"]})
-        self.refused(409, "start", {"seconds": 1, "band": [10000, 20000], "parts": ["sound"]})
+        r = self.post("start", {"seconds": 20, "band": [10000, 20000], "use": {"sound": "sound"}})
+        self.refused(409, "start", {"seconds": 1, "band": [10000, 20000], "use": {"sound": "sound"}})
         self.post("band", {"band": [20000, 35000]}).close()
         time.sleep(0.1)
         self.post("stop").close()
@@ -102,14 +133,14 @@ class LiveServer(unittest.TestCase):
         self.assertIn(name, sw.recordings(Path(self.dir.name)))
 
     def test_closing_the_page_stops_the_device(self):
-        r = self.post("start", {"seconds": 20, "band": [10000, 20000], "parts": ["sound"]})
+        r = self.post("start", {"seconds": 20, "band": [10000, 20000], "use": {"sound": "sound"}})
         r.read(50)
         r.close()
         self.assertTrue(self.source.ended.wait(5))
 
     def test_heat_alone_and_with_sound(self):
         for parts, files in ((["heat"], ["info", "thermal"]), (["sound", "heat"], ["info", "sound", "thermal"])):
-            kinds = self.messages(self.post("start", {"seconds": 0.5, "band": [10000, 20000], "parts": parts}))
+            kinds = self.messages(self.post("start", {"seconds": 0.5, "band": [10000, 20000], "use": {p: p for p in parts}}))
             name = json.loads(kinds[-1][1])["name"]
             found = sw.recordings(Path(self.dir.name))[name]
             self.assertEqual(sorted(found), files)
@@ -120,6 +151,78 @@ class LiveServer(unittest.TestCase):
             self.assertEqual("sound_times" in info, "sound" in parts)
             self.live.thread.join(5)
             time.sleep(1)  # names have one second
+
+    def test_any_camera_and_microphones(self):
+        for use, files in (({"mics": ["mic1"], "camera": "camera"}, ["a1", "info", "video"]), ({"sound": "sound", "camera": "sound", "mics": ["mic2", "mic1"]}, ["a1", "a2", "info", "sound", "video"])):
+            kinds = self.messages(self.post("start", {"seconds": 0.5, "band": [10000, 20000], "use": use}))
+            first, last = json.loads(kinds[0][1]) if kinds[0][0] == sl.INFO else json.loads(next(b for k, b in kinds if k == sl.INFO)), json.loads(kinds[-1][1])
+            self.assertNotIn("error", last)
+            self.assertEqual([m["name"] for m in first["streams"]], [f"My {m}" for m in use["mics"]])
+            found = sw.recordings(Path(self.dir.name))[last["name"]]
+            self.assertEqual(sorted(found), files)
+            info = json.loads(found["info"].read_text())
+            self.assertEqual(info["recorded_with"]["camera"], "My sound" if "sound" in use else "My camera")
+            self.assertTrue(all(0 < time.monotonic() - m["start"] < 9 for m in info["streams"]))
+            with wave.open(str(found["a1"])) as w:
+                self.assertEqual((w.getnchannels(), w.getframerate()), (1, sl.MIC_RATE))
+                self.assertGreater(w.getnframes(), sl.MIC_RATE // 5)
+            self.assertIn(sl.MIC, {k for k, _ in kinds})
+            self.assertEqual(set(sl.pictures_in(found["video"].read_bytes())), set(sl.pictures_in(self.film.read_bytes())))
+            self.assertGreater(sw.describe("x/y", found)["seconds"], 0)
+            self.live.thread.join(5)
+            time.sleep(1)  # names have one second
+
+    def test_list_of_devices(self):
+        text = """[dshow @ 01] "Front ® camera" (video)
+[dshow @ 01]   Alternative name "@device_pnp_one"
+[dshow @ 01] "UVC Camera" (video)
+[dshow @ 01]   Alternative name "@device_pnp_two"
+[dshow @ 01] "Both in one" (video, audio)
+[dshow @ 01]   Alternative name "@device_pnp_three"
+[dshow @ 01] "Odd" (none)
+[dshow @ 01]   Alternative name "@device_pnp_four"
+[dshow @ 01] "Microphone (USB)" (audio)
+"""
+        self.assertEqual([(d["id"], d["kind"], d["name"]) for d in sl.listed(text)], [("@device_pnp_one", "camera", "Front ® camera"), ("@device_pnp_two", "heat", "HIKMICRO Mini2 V2"),
+                         ("@device_pnp_three", "camera", "Both in one"), ("@device_pnp_three", "mic", "Both in one"), ("Microphone (USB)", "mic", "Microphone (USB)")])
+
+    def test_more_sound_and_video_for_a_recording(self):
+        raw = Path(self.dir.name) / "day" / "raw"
+        raw.mkdir(parents=True)
+        (raw / "one.raw").write_bytes(bytes(sl.FRAME))
+        (raw / "one.mkv").write_bytes(b"head" + self.film.read_bytes())
+        wav, base = sl.PretendMic.source.read_bytes(), self.url.replace("live/", "")
+
+        def send(path, data, code=200, **headers):
+            q = urllib.request.Request(base + path, data, {"X-Stethotherm": "1"} | headers)
+            try:
+                with urllib.request.urlopen(q, timeout=10) as r:
+                    self.assertEqual(r.status, code)
+            except urllib.error.HTTPError as e:
+                e.close()
+                self.assertEqual(e.code, code, path)
+        send("stream/day/one/a1.wav", wav)
+        send("stream/day/one/v1.mjpeg", self.film.read_bytes())
+        send("stream/day/one/a1.wav", wav, 409)  # never over another one
+        send("stream/day/one/a2.wav", b"not a sound at all", 400)
+        for path in ("stream/day/two/a1.wav", "stream/day/one/a1.exe", "stream/day/one/v1.wav", "stream/day/one/../a1.wav", "stream/day/one/a0.wav"):
+            send(path, wav, 404)
+        send("stream/day/one/a3.wav", wav, 403, Origin="http://evil.example")
+        part = lambda: sorted(sw.recordings(Path(self.dir.name))["day/one"])
+        self.assertEqual(part(), ["a1", "thermal", "v1", "video"])
+        get = lambda path: urllib.request.urlopen(base + path, timeout=10).read()
+        self.assertEqual((get("file/day/one/a1"), get("file/day/one/v1")), (wav, self.film.read_bytes()))
+        with zipfile.ZipFile(io.BytesIO(get("pack/day/one"))) as z:
+            self.assertEqual(len(z.namelist()), 4)
+        gone, before = [], sw.throw_away
+        self.addCleanup(setattr, sw, "throw_away", before)
+        sw.throw_away = lambda f: (gone.append(f.name), f.unlink())
+        for name in ("a1", "video"):
+            send(f"remove/day/one/{name}", b"{}")
+        for name, code in (("thermal", 404), ("info", 404), ("a1", 404), ("../one", 404)):
+            send(f"remove/day/one/{name}", b"{}", code)
+        self.assertEqual((gone, part()), (["one.a1.wav", "one.mkv"], ["thermal", "v1"]))
+        self.assertEqual([p.name for p in raw.glob("*.part")], [])
 
     def test_what_you_add_lies_beside_the_recording(self):
         raw = Path(self.dir.name) / "day" / "raw"

@@ -1,0 +1,41 @@
+# Tests the source and builds the program on each system. Nothing here connects to a device.
+name: Test and build
+on:
+  push: { branches: [main] }
+  pull_request:
+  workflow_dispatch:
+permissions: { contents: read }
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-latest, ubuntu-latest] }
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 22 }
+      - uses: actions/setup-python@v7
+        with: { python-version: "3.12" }
+      - run: pip install numpy==2.2.6 pyinstaller==6.17.0
+      - run: node --test tests/*.mjs
+      - run: python -m unittest discover -s tests -p "test_*.py"
+      - name: Build
+        working-directory: app
+        env: { CSC_IDENTITY_AUTO_DISCOVERY: "false" }
+        run: npm ci && npm run helper && npx electron-builder --publish never
+      - name: The built helper serves the pages
+        working-directory: app
+        run: |
+          build/helper/stetho-helper/stetho-helper --port 8737 --folder nothing-here > helper.log 2>&1 &
+          for i in $(seq 30); do curl -sf http://localhost:8737/ -o page.html && break; sleep 1; done
+          grep -q Termosonic page.html || { cat helper.log; exit 1; }
+          curl -sf http://localhost:8737/app.js -o /dev/null
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Termosonic-${{ matrix.os }}
+          path: |
+            app/build/out/*.exe
+            app/build/out/*.dmg
+            app/build/out/*.AppImage

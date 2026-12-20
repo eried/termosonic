@@ -12,12 +12,26 @@ Needs Node, Python 3.12 with numpy and PyInstaller. Result: `app/build/out/`. Fr
 
 | System | Build | State |
 |---|---|---|
-| Windows 11 | `Termosonic Setup 0.7.8.exe` | Program tested 2026-12-19: opens recordings, saves video with sound, stops cleanly after a crash. The installer itself has not been run |
-| Mac | `.dmg`, to be built on a Mac | UNVERIFIED. Replay only |
+| Windows 11 | `Termosonic Setup 0.8.0.exe` | Program tested 2026-12-19: opens recordings, saves video with sound, stops cleanly after a crash. The installer itself has not been run |
+| Mac | `.dmg`, to be built on a Mac | Built and started on a Mac mini M1, macOS 27.2.1, 2026-12-20. Replay only |
 | Linux | `.AppImage`, to be built on Linux | UNVERIFIED. Replay only |
 
 Each system needs its own build: PyInstaller's output
 ["is specific to the active operating system"](https://pyinstaller.org/en/stable/operating-mode.html) (checked 2026-12-19).
+
+## On a Mac
+
+The program is signed without a certificate (`"identity": "-"`), so it starts on the Mac that built it and no certificate of yours is used.
+In a folder that iCloud keeps in step, such as Documents, signing can stop with "resource fork, Finder information, or similar
+detritus not allowed". Then build elsewhere: `npm run dist -- -c.directories.output=/tmp/termosonic-build`.
+
+## For the Microsoft Store
+
+    npm run helper
+    npx electron-builder --config store.config.js --publish never
+
+Makes `app/build/store/Termosonic 1.0.N.appx`, where N is the number that the Android app also has: 0.8.0 gives 711. The Store signs it.
+Name and publisher come from Partner Center, see `app/store.config.js`.
 
 ## Before giving it to others
 

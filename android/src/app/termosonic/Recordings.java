@@ -26,6 +26,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
@@ -35,8 +37,13 @@ final class Recordings {
 
     private static final long THERMAL_FRAME = 176128;
     private static final String PART = "[\\p{L}\\p{N}_ ()-][\\p{L}\\p{N}_ ().-]*";
-    private static final String ENDING = "(?i).*\\.(raw|bin|json|mkv)";
+    private static final String ENDING = "(?i).*\\.(raw|bin|json|mkv|mjpeg|wav)";
+    /** More sound and video beside a recording: name.a1.wav, name.v1.mjpeg. */
+    private static final Pattern ADDED = Pattern.compile("(?i)(.+)\\.(a[1-9]\\d?(?=\\.wav$)|v[1-9]\\d?(?=\\.mjpeg$))\\.(wav|mjpeg)");
+    private static final String ENDINGS = "raw|bin|json|mkv|mjpeg|stetho\\.json|a[1-9]\\d?\\.wav|v[1-9]\\d?\\.mjpeg";
     private final File folder;
+    private File half;
+    private OutputStream out;
 
     Recordings(File folder) {
         this.folder = folder;
@@ -63,21 +70,28 @@ final class Recordings {
             String file = p.getName();
             int dot = file.lastIndexOf('.');
             if (dot < 1 || p.length() == 0) continue;
-            Map<String, File> files = found.computeIfAbsent(group.getName() + "/" + file.substring(0, dot), k -> new TreeMap<>());
+            Matcher more = ADDED.matcher(file);
+            Map<String, File> files = found.computeIfAbsent(group.getName() + "/" + stem(file), k -> new TreeMap<>());
+            if (more.matches()) { files.put(more.group(2).toLowerCase(Locale.ROOT), p); continue; }
             switch (file.substring(dot).toLowerCase(Locale.ROOT)) {
                 case ".bin": files.put("sound", p); break;
                 case ".json": if (!file.endsWith(".stetho.json")) files.put("info", p); break;
-                case ".mkv": files.put("video", p); break;
+                case ".mkv": case ".mjpeg": files.put("video", p); break;
                 case ".raw": if (p.length() % THERMAL_FRAME == 0) files.put("thermal", p); break;
                 default:
             }
         }
         found.values().removeIf(files -> {
             if (files.containsKey("sound") && !describesSound(files.get("info"))) files.remove("sound");
-            if (!files.containsKey("sound")) files.remove("video");
-            return !files.containsKey("sound") && !files.containsKey("thermal");
+            return main(files) == null;
         });
         return found;
+    }
+
+    /** The name of the recording that a file belongs to. */
+    private static String stem(String file) {
+        Matcher more = ADDED.matcher(file);
+        return more.matches() ? more.group(1) : file.endsWith(".stetho.json") ? file.substring(0, file.length() - 12) : file.replaceFirst("\\.[^.]+$", "");
     }
 
     private static boolean describesSound(File info) {
@@ -92,8 +106,12 @@ final class Recordings {
         return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
     }
 
+    /** The file that gives a recording its length. A microphone can do it, if it was recorded on the PC. */
     private static File main(Map<String, File> files) {
-        return files.containsKey("sound") ? files.get("sound") : files.get("thermal");
+        if (files.containsKey("sound")) return files.get("sound");
+        if (files.containsKey("thermal")) return files.get("thermal");
+        if (files.containsKey("info")) for (Map.Entry<String, File> x : files.entrySet()) if (x.getKey().startsWith("a")) return x.getValue();
+        return null;
     }
 
     synchronized String all() throws JSONException {
@@ -102,7 +120,7 @@ final class Recordings {
         for (Map.Entry<String, Map<String, File>> x : find().entrySet()) {
             File main = main(x.getValue());
             items.add(new JSONObject().put("name", x.getKey()).put("parts", new JSONArray(x.getValue().keySet()))
-                .put("seconds", main.length() / (x.getValue().containsKey("sound") ? 1680000.0 : THERMAL_FRAME * 25.0))
+                .put("seconds", main.length() / (x.getValue().containsKey("sound") ? 1680000.0 : x.getValue().containsKey("thermal") ? THERMAL_FRAME * 25.0 : 96000.0))
                 .put("date", date.format(new Date(main.lastModified()))));
         }
         items.sort((a, b) -> b.optString("date").compareTo(a.optString("date")));
@@ -141,9 +159,39 @@ final class Recordings {
         String stem = name.substring(cut + 1) + ".";
         for (File f : list(new File(new File(folder, new File(name.substring(0, cut)).getName()), "raw"))) {
             String file = f.getName(), rest = file.startsWith(stem) ? file.substring(stem.length()) : "";
-            if (gone && rest.matches("(?i)raw|bin|json|mkv|stetho\\.json")) f.renameTo(new File(f.getPath() + ".gone"));
-            if (!gone && rest.matches("(?i)(raw|bin|json|mkv|stetho\\.json)\\.gone")) f.renameTo(new File(f.getPath().substring(0, f.getPath().length() - 5)));
+            if (gone && rest.matches("(?i)" + ENDINGS)) f.renameTo(new File(f.getPath() + ".gone"));
+            if (!gone && rest.matches("(?i)(" + ENDINGS + ")\\.gone")) f.renameTo(new File(f.getPath().substring(0, f.getPath().length() - 5)));
         }
+    }
+
+    /** More sound or video for a recording that is here, in pieces: start, part, part, end. Never writes over a file. */
+    synchronized boolean streamStart(String name, String file) throws IOException {
+        streamEnd(false);
+        Map<String, File> files = find().get(name);
+        if (files == null || !ADDED.matcher("x." + file).matches()) return false;
+        File to = new File(main(files).getParentFile(), name.substring(name.indexOf('/') + 1) + "." + file);
+        if (to.exists()) return false;
+        half = new File(to.getPath() + ".part");
+        out = new FileOutputStream(half);
+        return true;
+    }
+
+    synchronized void streamPart(byte[] b) throws IOException { out.write(b); }
+
+    synchronized boolean streamEnd(boolean good) throws IOException {
+        if (out == null) return false;
+        out.close();
+        out = null;
+        if (good) good = half.renameTo(new File(half.getPath().substring(0, half.getPath().length() - 5)));
+        if (!good) half.delete();
+        return good;
+    }
+
+    /** One stream of a recording: added sound or video, or the recorded video. Not the one that the recording lives from. */
+    synchronized boolean streamRemove(String name, String part) {
+        Map<String, File> files = find().get(name);
+        File f = files == null || !part.matches("video|[av]\\d+") ? null : files.get(part);
+        return f != null && !f.equals(main(files)) && f.delete();
     }
 
     /** One camera picture for the list. */
@@ -166,8 +214,7 @@ final class Recordings {
         return null;
     }
 
-    /** Copies picked files into the app: whole recordings as .zip, or their single files. Returns the number of files. */
-    /** Returns what was copied, as group/name without the ending. */
+    /** Copies picked files into the app: whole recordings as .zip, or their single files. Returns them as group/name without the ending. */
     java.util.Set<String> add(ContentResolver from, List<Uri> picked, Progress progress) throws IOException {
         java.util.Set<String> got = new java.util.LinkedHashSet<>();
         long[] bytes = {0};
@@ -180,7 +227,7 @@ final class Recordings {
                 boolean zip = in.read() == 'P' && in.read() == 'K' && in.read() == 3 && in.read() == 4;
                 in.reset();
                 if (!zip) {
-                    if (name.matches(PART) && name.matches(ENDING)) { store(in, "opened", name, 0, bytes, progress); got.add("opened/" + name.replaceFirst("\\.[^.]+$", "")); }
+                    if (name.matches(PART) && name.matches(ENDING)) { store(in, "opened", name, 0, bytes, progress); got.add("opened/" + stem(name)); }
                     continue;
                 }
                 ZipInputStream all = new ZipInputStream(in);
@@ -188,7 +235,7 @@ final class Recordings {
                     String[] path = e.getName().split("/"); // group/raw/file. Nothing else gets in.
                     if (path.length != 3 || !path[0].matches(PART) || !path[1].equals("raw") || !path[2].matches(PART) || !path[2].matches(ENDING)) continue;
                     store(all, path[0], path[2], e.getTime(), bytes, progress);
-                    got.add(path[0] + "/" + path[2].replaceFirst("\\.[^.]+$", ""));
+                    got.add(path[0] + "/" + stem(path[2]));
                 }
             }
         }

@@ -32,7 +32,7 @@ function startHelper(port) {
 
 function open() {
   win = new BrowserWindow({ width: 1500, height: 950, minWidth: 780, minHeight: 600, backgroundColor: "#2d2e2e", autoHideMenuBar: true, title: "Termosonic",
-    titleBarStyle: "hidden", titleBarOverlay: process.platform === "darwin" ? { height: 68 } : { color: "#2d2e2e", symbolColor: "#b4babc", height: 68 } }); // the top row of the app is the title bar, so the name is not there twice
+    titleBarStyle: "hidden", titleBarOverlay: process.platform === "darwin" ? { height: 68 } : { color: "#00000000", symbolColor: "#b4babc", height: 68 } }); // the top row of the app is the title bar, so the name is not there twice
   win.on("closed", () => { win = null; });
   const inside = url => url === address || url.startsWith(address + "/");
   win.webContents.on("will-navigate", (e, url) => { if (!inside(url)) e.preventDefault(); });
@@ -41,10 +41,10 @@ function open() {
     if (url.startsWith("https://")) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("did-change-theme-color", (_, colour) => { // the window's own buttons follow the style chosen in the app
+  win.webContents.on("did-change-theme-color", (_, colour) => { // the window's own buttons follow the style chosen in the app. Nothing behind them, so the red frame of a recording goes all the way round
     if (!/^#[0-9a-f]{6}$/i.test(colour || "") || process.platform === "darwin") return;
     const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
-    win?.setTitleBarOverlay({ color: colour, symbolColor: r * 0.3 + g * 0.59 + b * 0.11 > 128 ? "#3c4448" : "#b4babc", height: 68 });
+    win?.setTitleBarOverlay({ color: "#00000000", symbolColor: r * 0.3 + g * 0.59 + b * 0.11 > 128 ? "#3c4448" : "#b4babc", height: 68 });
   });
   win.loadURL(address);
 }

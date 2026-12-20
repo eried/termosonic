@@ -47,6 +47,8 @@ function change(next, step = true) {
   look = clean(next); store("look", look); wear(); draw();
 }
 
+function stepBack() { if (!past.length) return; look = past.pop(); moving = false; store("look", look); wear(); draw(); }
+
 // ---------- the panel ----------
 const el = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
 const chip = (key, text, on, run, before = "") => { const b = el("button", { className: "chip", onclick: run }); if (before) b.innerHTML = before; b.append(text); b.dataset.k = key; if (on !== null) b.ariaPressed = on; return b; };
@@ -87,10 +89,8 @@ function draw() {
   const host = $("looks"), focus = document.activeElement?.dataset?.k;
   if (host.hidden) return;
   if (moving) return; // the slider under the finger must stay the same one
-  const top = host.scrollTop, undo = chip("undo", "Undo", null, () => { look = past.pop(); store("look", look); wear(); draw(); });
-  undo.disabled = !past.length;
-  const head = el("div", { className: "head" }, el("h2", { textContent: "Style" }), undo), shut = el("button", { className: "round", ariaLabel: "Close", onclick: close });
-  shut.innerHTML = '<svg><use href="#i-close"/></svg>'; head.append(shut);
+  const top = host.scrollTop, reset = chip("reset", "Reset", null, () => { change(FIRST); say("Style reset.", "", ["Undo", stepBack]); });
+  reset.disabled = same(look, FIRST);
   const free = Object.values(PRESETS).some(p => p.name === look.name) ? "My style" : look.name, name = el("input", { id: "l-name", type: "text", maxLength: 30, value: free, ariaLabel: "Name of this style" });
   name.dataset.k = "name"; name.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") keep.click(); if (e.key === "Escape") close(); };
   const keep = chip("keep", "Save", null, () => {
@@ -106,8 +106,8 @@ function draw() {
   }))));
   const marks = group("Icon of the program", ...Object.entries(MARKS).map(([k, [n]]) => { const b = chip(`logo-${k}`, "", look.logo === k, set("logo", k), mark({ ...look, logo: k, plate: look.plate === "none" ? "dark" : look.plate }, 38)); b.ariaLabel = b.title = n; return b; }));
   marks[1].classList.add("marks");
-  host.replaceChildren(head,
-    el("h3", { textContent: "Ready-made" }), el("div", { className: "ready" }, ...Object.entries(PRESETS).map(([k, l]) => ready(l, "p-" + k))),
+  host.replaceChildren(
+    el("h3", {}, "Presets", reset), el("div", { className: "ready" }, ...Object.entries(PRESETS).map(([k, l]) => ready(l, "p-" + k))),
     ...(own.length ? [el("h3", { textContent: "My styles" }), el("div", { className: "ready" }, ...own.map((l, i) => ready(l, "o-" + i, () => { const [was] = own.splice(i, 1); keepOwn(); draw(); say(`${was.name} deleted.`, "", ["Undo", () => { own.splice(i, 0, was); keepOwn(); draw(); }]); })))] : []),
     el("h3", { textContent: "Keep and share" }), el("div", { className: "row" }, name, keep),
     el("div", { className: "row", style: "margin:8px 0 18px" }, chip("export", "Export to a file", null, () => {
@@ -126,13 +126,12 @@ function draw() {
 function bring(text) {
   try { const l = fromFile(text), at = own.findIndex(x => x.name === l.name); if (at < 0) own.push(l); else if (!same(own[at], l)) { l.name = `${l.name.slice(0, 26)} 2`; own.push(l); } keepOwn(); change(l); say(`${l.name} imported.`, "good"); } catch (e) { say(e.message, "bad"); }
 }
-let back = null, gone = () => {};
-export function close() { if ($("looks").hidden) return; $("looks").hidden = true; document.body.classList.remove("styling"); gone(); back?.focus?.({ preventScroll: true }); }
-export function openStyle() { back = document.activeElement; $("looks").hidden = false; document.body.classList.add("styling"); draw(); $("looks").querySelector("[aria-label=Close]").focus({ preventScroll: true }); }
-// tell(text, kind, [button, action]) shows a short message. closed runs when the panel has gone.
-export function startStyle(tell, closed) {
-  say = tell; gone = closed;
-  $("looks").addEventListener("keydown", e => { if (e.key === "Escape") close(); if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.target.matches("input:not([type=range]):not([type=checkbox])")) { e.preventDefault(); e.stopPropagation(); $("looks").querySelector("[data-k=undo]")?.click(); } if (!(e.ctrlKey || e.metaKey)) e.stopPropagation(); }); // letters typed here are not the keys of the app
+let close = () => {};
+export const showStyle = () => { moving = false; draw(); }; // when its panel opens
+// tell(text, kind, [button, action]) shows a short message. shut closes the panel.
+export function startStyle(tell, shut) {
+  say = tell; close = shut;
+  $("looks").addEventListener("keydown", e => { if (e.key === "Escape") close(); if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.target.matches("input:not([type=range]):not([type=checkbox])")) { e.preventDefault(); e.stopPropagation(); stepBack(); } if (!(e.ctrlKey || e.metaKey)) e.stopPropagation(); }); // letters typed here are not the keys of the app
   $("looks").addEventListener("pointerup", () => { if (moving) { moving = false; draw(); } });
   $("looks").addEventListener("change", e => { if (e.target.id !== "l-name") { moving = false; draw(); } });
   const isFile = e => e.dataTransfer?.types.includes("Files");

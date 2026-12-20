@@ -1,11 +1,14 @@
 """Serve the web app, the recordings and the live source to a browser on this PC only.
 
-    python tools/stetho_web.py [--folder ~/Documents/stetho-sessions] [--port 8737] [--pretend FILE.bin] [--pretend-heat FILE.raw]
+    python tools/stetho_web.py [--folder ~/Documents/stetho-sessions] [--port 8737]
+        [--pretend FILE.bin] [--pretend-heat FILE.raw] [--pretend-camera FILE.mkv] [--pretend-mic FILE.wav]
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
+import shutil
 import sys
 import zipfile
 import threading
@@ -19,11 +22,15 @@ import stetho_live as sl
 
 WEB = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1])) / "web"  # the first inside the installed program
 THERMAL_FRAME = 176128
-MAX_SESSION = 1_000_000  # bytes
+MAX_SESSION, MAX_ADDED = 1_000_000, 1_000_000_000  # bytes
+ADDED = re.compile(r"(?P<name>.+)\.(?P<id>[av][1-9]\d?)\.(?P<kind>wav|mjpeg)")  # one.a1.wav and one.v1.mjpeg belong to the recording "one"
+STARTS = {"wav": b"RIFF", "mjpeg": b"\xff\xd8\xff"}
 
 
 def recordings(folder: Path) -> dict[str, dict[str, Path]]:
-    """Find recordings: files with the same name belong together. A sound stream needs its information file."""
+    """Find recordings: files with the same name belong together. A sound stream needs its information file.
+
+    Parts: sound, heat (thermal) and video as recorded, info, and a1, a2... v1, v2... for more sound and video."""
     found, heard = {}, set()
     for p in sorted(folder.glob("*/raw/*")):
         try:
@@ -32,6 +39,9 @@ def recordings(folder: Path) -> dict[str, dict[str, Path]]:
                 info = json.loads(p.read_text(encoding="utf-8"))
         except (OSError, ValueError):  # damaged, locked or just removed: the others are still shown
             continue
+        if size and (more := ADDED.fullmatch(p.name)) and (more["id"][0] == "a") == (more["kind"] == "wav"):
+            found.setdefault(f"{p.parts[-3]}/{more['name']}", {})[more["id"]] = p
+            continue
         files = found.setdefault(f"{p.parts[-3]}/{p.stem}", {})
         if p.suffix == ".bin" and size:
             files["sound"] = p
@@ -39,34 +49,61 @@ def recordings(folder: Path) -> dict[str, dict[str, Path]]:
             files["info"] = p
             if "sample_rate" in info:
                 heard.add(f"{p.parts[-3]}/{p.stem}")
-        elif p.suffix == ".mkv" and size:
+        elif p.suffix in (".mkv", ".mjpeg") and size:
             files["video"] = p
         elif p.suffix == ".raw" and size and size % THERMAL_FRAME == 0:
             files["thermal"] = p
     for name, files in list(found.items()):
         if "sound" in files and name not in heard:
             del files["sound"]
-        if "sound" not in files:
-            files.pop("video", None)
-            if "thermal" not in files:
-                del found[name]
+        if not main_of(files):
+            del found[name]
     return found
 
 
+def main_of(files: dict[str, Path]) -> str | None:
+    """The part that gives a recording its length. A microphone can do it, if it was recorded here."""
+    return next((k for k in ("sound", "thermal") if k in files), None) or next((k for k in sorted(files) if k[0] == "a" and "info" in files), None)
+
+
 def describe(name: str, files: dict[str, Path]) -> dict:
-    main = files.get("sound") or files["thermal"]
-    seconds = main.stat().st_size / (1_680_000 if "sound" in files else THERMAL_FRAME * 25)
+    part = main_of(files)
+    main = files[part]
+    seconds = main.stat().st_size / {"sound": 1_680_000, "thermal": THERMAL_FRAME * 25}.get(part, 2 * sl.MIC_RATE)
     date = datetime.fromtimestamp(main.stat().st_mtime).isoformat(" ", "minutes")
     return {"name": name, "parts": sorted(files), "seconds": seconds, "date": date}
 
 
+def beside(folder: Path, name: str, ending: str) -> Path | None:
+    """A file of a listed recording, also one that is not there yet."""
+    files = recordings(folder).get(name)
+    return next(iter(files.values())).with_name(name.split("/", 1)[1] + ending) if files else None
+
+
 def session_file(folder: Path, name: str) -> Path | None:
     """What the app keeps beside a recording: alignment, shapes, notes, video. The recorded files are never changed."""
-    files = recordings(folder).get(name)
-    if not files:
-        return None
-    main = files.get("sound") or files["thermal"]
-    return main.with_name(main.stem + ".stetho.json")
+    return beside(folder, name, ".stetho.json")
+
+
+def throw_away(file: Path):
+    """To the recycle bin, where the person can still get it back."""
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes as w
+
+        class Ask(ctypes.Structure):
+            _fields_ = [("hwnd", w.HWND), ("func", w.UINT), ("src", w.LPCWSTR), ("dst", w.LPCWSTR), ("flags", ctypes.c_ushort),
+                        ("stopped", w.BOOL), ("names", w.LPVOID), ("title", w.LPCWSTR)]
+        ask = Ask(func=3, src=str(file.resolve()) + "\0", flags=0x40 | 0x10 | 0x4 | 0x400)  # delete, to the bin, without any windows
+        if ctypes.windll.shell32.SHFileOperationW(ctypes.byref(ask)) or ask.stopped or file.exists():
+            raise RuntimeError("Windows did not move it to the recycle bin")
+        return
+    bin_ = Path.home() / (".Trash" if sys.platform == "darwin" else ".local/share/Trash/files")
+    bin_.mkdir(parents=True, exist_ok=True)
+    to = bin_ / file.name
+    while to.exists():
+        to = to.with_name("_" + to.name)
+    shutil.move(file, to)
 
 
 def middle_picture(video: Path) -> bytes:
@@ -120,7 +157,7 @@ class Handler(SimpleHTTPRequestHandler):
             file = recordings(self.folder).get(name, {}).get(part)  # only listed files can be asked for
             if file is None:
                 return self.send_error(404)
-            if part == "video":
+            if part == "video" and file.suffix == ".mkv":
                 return self.reply(b"".join(sl.pictures_in(file.read_bytes())), "video/x-motion-jpeg")
             return self.reply(file.read_bytes(), "application/octet-stream")
         return super().do_GET()
@@ -158,11 +195,15 @@ class Handler(SimpleHTTPRequestHandler):
                 part.write_text(json.dumps(body, indent=1), encoding="utf-8")
                 part.replace(file)
                 return self.reply(b"ok", "text/plain")
-            if size > 1000:
+            if path.startswith("/api/stream/"):
+                return self.take(path[len("/api/stream/"):], size)
+            if size > 4000:
                 return self.refuse(413)
+            if path.startswith("/api/remove/"):
+                return self.remove(path[len("/api/remove/"):])
             ask = json.loads(self.rfile.read(size)) if size > 0 else {}
             if self.path == "/api/live/start":
-                return self.stream(self.live.start(ask["seconds"], ask["band"], ask["parts"]))
+                return self.stream(self.live.start(ask["seconds"], ask["band"], ask["use"]))
             if self.path == "/api/live/band":
                 self.live.set_band(ask["band"])
             elif self.path == "/api/live/stop":
@@ -172,6 +213,46 @@ class Handler(SimpleHTTPRequestHandler):
             self.reply(b"ok", "text/plain")
         except (ValueError, KeyError, TypeError, RuntimeError) as e:
             self.reply(str(e).encode(), "text/plain; charset=utf-8", 409)
+
+    def take(self, path: str, size: int):
+        """More sound or video for a listed recording: .../name/a1.wav or .../name/v1.mjpeg. Never writes over a file."""
+        name, _, part = path.rpartition("/")
+        good = re.fullmatch(r"(a[1-9]\d?\.wav|v[1-9]\d?\.mjpeg)", part)
+        file = beside(self.folder, name, "." + part) if good else None
+        if file is None or file.exists():
+            return self.refuse(409 if file else 404)
+        if not 12 < size <= MAX_ADDED:
+            return self.refuse(413)
+        half = file.with_suffix(".part")
+        try:
+            with half.open("wb") as f:
+                left = size
+                while left and (got := self.rfile.read(min(left, 1 << 20))):
+                    if left == size and not got.startswith(STARTS[part.split(".")[1]]):
+                        raise ValueError("this is not a sound or a video")
+                    f.write(got)
+                    left -= len(got)
+            if left:
+                raise ValueError("it did not arrive whole")
+            half.rename(file)
+        except ValueError:
+            half.unlink(missing_ok=True)
+            return self.refuse(400)
+        except OSError:
+            half.unlink(missing_ok=True)
+            raise RuntimeError("the disk did not take it. Is it full?") from None
+        self.reply(b"ok", "text/plain")
+
+    def remove(self, path: str):
+        """One stream of a recording goes to the recycle bin: added sound or video, or the recorded video."""
+        name, _, part = path.rpartition("/")
+        files = recordings(self.folder).get(name, {})
+        if part not in files or not (part == "video" or re.fullmatch(r"[av]\d+", part)):
+            return self.send_error(404)
+        if part == main_of(files):
+            raise ValueError("this is all that the recording has")
+        throw_away(files[part])
+        self.reply(b"ok", "text/plain")
 
     def refuse(self, code: int):
         """Say no. What was sent is read first: closing with unread data would throw the answer away on its way out."""
@@ -217,20 +298,31 @@ class Handler(SimpleHTTPRequestHandler):
         pass
 
 
+class Server(ThreadingHTTPServer):
+    request_queue_size = 128  # the page asks for some 25 files at once; with the usual 5 waiting places some are refused and the window stays empty
+    allow_reuse_address = sys.platform != "win32"  # on Windows it would let two programs share one port, and either could answer
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--folder", type=Path, default=Path.home() / "Documents" / "stetho-sessions")
     ap.add_argument("--port", type=int, default=8737)
     ap.add_argument("--pretend", type=Path, help="for tests: Live plays this sound recording and touches no device")
     ap.add_argument("--pretend-heat", type=Path, help="the same with a heat recording")
+    ap.add_argument("--pretend-camera", type=Path, help="the same with a camera film")
+    ap.add_argument("--pretend-mic", type=Path, help="the same with a .wav: one channel, 16 bit, 48 kHz")
     ap.add_argument("--until-closed", action="store_true", help="stop when the program that started this one is gone")
     a = ap.parse_args()
     live = sl.Live(a.folder)
-    if a.pretend or a.pretend_heat:
-        sl.PretendHeat.source = a.pretend_heat
-        parts = [p for p, file in (("sound", a.pretend), ("heat", a.pretend_heat)) if file]
-        live = sl.Live(a.folder, a.pretend and sl.pretend(a.pretend), None, sl.PretendHeat, lambda: parts)
-    server = ThreadingHTTPServer(("127.0.0.1", a.port), partial(Handler, folder=a.folder, live=live))
+    if a.pretend or a.pretend_heat or a.pretend_camera or a.pretend_mic:
+        sl.PretendHeat.source, sl.PretendPictures.source, sl.PretendMic.source = a.pretend_heat, a.pretend_camera, a.pretend_mic
+        there = [{"id": kind, "kind": kind, "name": f"{file.name}, played back"} for kind, file in (("sound", a.pretend), ("heat", a.pretend_heat), ("camera", a.pretend_camera), ("mic", a.pretend_mic)) if file]
+        live = sl.Live(a.folder, a.pretend and sl.pretend(a.pretend), sl.PretendPictures, sl.PretendHeat, sl.PretendMic, lambda: there)
+    try:
+        server = Server(("127.0.0.1", a.port), partial(Handler, folder=a.folder, live=live))
+    except OSError:
+        print(f"Port {a.port} is in use, perhaps by this program: look at http://localhost:{a.port}. Or choose another one with --port.", file=sys.stderr)
+        return 1
     print(f"Open http://localhost:{server.server_port} in a browser. Ctrl+C stops.", flush=True)
     if a.until_closed:
         def wait():

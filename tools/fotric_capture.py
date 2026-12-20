@@ -34,7 +34,11 @@ COMMANDS = frozenset([STOP, START, HELLO, COEFF, *PAGES])
 
 class Link:
     def __init__(self, dll=None, clock=time.monotonic):
-        dll = dll if dll is not None else ct.WinDLL("ftd2xx.dll")
+        if dll is None:
+            try:
+                dll = ct.WinDLL("ftd2xx.dll")
+            except OSError:
+                raise RuntimeError("the sound camera needs FTDI's D2XX driver, which is not installed on this PC.") from None
         self._f, self.clock, self.h = {n: getattr(dll, n) for n in ALLOWED}, clock, ct.c_void_p()
         self.buf = bytearray()
 

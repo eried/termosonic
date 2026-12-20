@@ -52,6 +52,10 @@
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.500 7h15M4.500 12h15M4.500 17h9" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.500 7.500A2.500 2.500 0 0 1 6 5h3.500l2 2.500H18a2.500 2.500 0 0 1 2.500 2.500v6.500A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><path d="M8.300 8.200 19 18.500M8.300 15.800 19 5.500M6.300 9.200a2.700 2.700 0 1 0 0-5.400 2.700 2.700 0 0 0 0 5.400zM6.300 20.200a2.700 2.700 0 1 0 0-5.400 2.700 2.700 0 0 0 0 5.400z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><path d="M5.500 12h.01M12 12h.01M18.500 12h.01" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-start" viewBox="0 0 24 24"><path d="M6 4.500v15M19 12H10M13.500 8 9.500 12l4 4" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-end" viewBox="0 0 24 24"><path d="M18 4.500v15M5 12h9M10.500 8l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 7.500h12l-.8 11a2 2 0 0 1-2 1.900H8.800a2 2 0 0 1-2-1.900zM4 7.500h16M9.500 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M10 11.500v5M14 11.500v5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-loud" viewBox="0 0 24 24"><path d="M4.500 10v4a.8.8 0 0 0 .8.8h3l4 3.400a.6.6 0 0 0 1-.5V6.300a.6.6 0 0 0-1-.5l-4 3.400h-3a.8.8 0 0 0-.8.8zM17 9.500a3.800 3.800 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-loudest" viewBox="0 0 24 24"><path d="M2.500 10v4a.8.8 0 0 0 .8.8h3l4 3.400a.6.6 0 0 0 1-.5V6.300a.6.6 0 0 0-1-.5l-4 3.400h-3a.8.8 0 0 0-.8.8zM14 9.800a3.400 3.400 0 0 1 0 4.400M16.700 7.500a6.700 6.700 0 0 1 0 9M19.400 5.200a10.300 10.300 0 0 1 0 13.600" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
@@ -83,17 +87,17 @@
 
 <header>
   <div class="start">
-    <button id="open" class="title" aria-haspopup="dialog" title="Open and save"><span id="mark"></span><strong id="word"></strong><span id="name">Open</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+    <button id="open" class="title" aria-haspopup="dialog" title="Open, record and save"><span id="mark"></span><strong id="word"></strong><span id="name">File</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
     <span id="steps" hidden><button id="undo" class="round" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg aria-hidden="true"><use href="#i-undo"/></svg></button><button id="redo" class="round" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg aria-hidden="true"><use href="#i-redo"/></svg></button></span>
     <span id="rec" hidden><i></i><span></span></span>
     <span id="alert" role="alert" hidden></span>
   </div>
   <div class="mid">
     <div id="focus" class="views" role="group" aria-label="What is seen" hidden><i id="tile" hidden></i><button data-focus="sound" title="Only sound (X). Drag to go smoothly from one to the other"><svg aria-hidden="true"><use href="#i-sound"/></svg><span>Sound</span></button><button data-focus="mix" title="Both in full (Y). Drag to go smoothly from one to the other"><svg aria-hidden="true"><use href="#i-both"/></svg><span>Mix</span></button><button data-focus="heat" title="Only heat (X). Drag to go smoothly from one to the other"><svg aria-hidden="true"><use href="#i-heat"/></svg><span>Heat</span></button></div>
-    <div id="angle" class="views" role="group" aria-label="View"><button data-view="front" title="Straight from the front (1)">Front</button><button data-view="3d" title="Turn it freely (2)">3D</button></div>
+    <div id="angle" class="views apart" role="group" aria-label="View"><button data-view="front" title="The picture from the front: places match exactly (1)">Front</button><button data-view="3d" title="The picture and the last seconds as a landscape (2)">3D</button><button data-view="top" title="The last seconds from above, like a map (3)">Top</button></div>
   </div>
   <div class="end">
-    <div id="mode-of" class="views" role="group" aria-label="What you do" hidden><button data-film="" title="Look and measure"><svg aria-hidden="true"><use href="#i-cube"/></svg><span>Explore</span></button><button data-film="1" title="Make a video (V)"><svg aria-hidden="true"><use href="#i-film"/></svg><span>Video</span></button></div>
+    <div id="mode-of" class="views apart" role="group" aria-label="What you do" hidden><button data-film="" title="Look and measure"><svg aria-hidden="true"><use href="#i-cube"/></svg><span>Explore</span></button><button data-film="edit" title="Add, cut and line up sound and video"><svg aria-hidden="true"><use href="#i-cut"/></svg><span>Edit</span></button><button data-film="1" title="Make a video (V)"><svg aria-hidden="true"><use href="#i-film"/></svg><span>Video</span></button></div>
   </div>
 </header>
 
@@ -123,7 +127,7 @@
 <aside id="p-measure" class="pop" aria-label="Measure" hidden>
   <div class="head"><h3>Measure</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
   <div class="four tools"><button data-tool="point" aria-pressed="false" class="chip" title="Point (P)"><svg aria-hidden="true"><use href="#i-point"/></svg>Point</button><button data-tool="line" aria-pressed="false" class="chip" title="Line (L)"><svg aria-hidden="true"><use href="#i-line"/></svg>Line</button><button data-tool="box" aria-pressed="false" class="chip" title="Box (B)"><svg aria-hidden="true"><use href="#i-box"/></svg>Box</button><button data-tool="ellipse" aria-pressed="false" class="chip" title="Circle (O)"><svg aria-hidden="true"><use href="#i-ellipse"/></svg>Circle</button></div>
-  <p class="note">Pick one, then draw on the picture. It measures heat and sound at the same place. <span id="m-zero"></span></p>
+  <p id="m-zero" class="note"></p>
   <div id="shapes"></div>
   <h3>Alarm</h3>
   <div id="a-heat">
@@ -138,9 +142,8 @@
   <div class="head"><h3>Layers</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
   <div id="layers">
     <div class="layer" id="row-picture"><button id="eye-picture" class="eye" aria-pressed="true" aria-label="Show camera"><svg aria-hidden="true"><use href="#i-eye"/></svg></button><label for="fade-picture">Camera</label><input id="fade-picture" type="range" min="5" max="100"><kbd>4</kbd></div>
-    <div class="layer" id="row-floor"><button id="eye-floor" class="eye" aria-pressed="true" aria-label="Show floor"><svg aria-hidden="true"><use href="#i-eye"/></svg></button><label for="fade-floor">Floor</label><input id="fade-floor" type="range" min="5" max="100"><kbd>5</kbd></div>
+    <div class="layer" id="row-floor"><button id="eye-floor" class="eye" aria-pressed="true" aria-label="Show wave"><svg aria-hidden="true"><use href="#i-eye"/></svg></button><label for="fade-floor">Wave</label><input id="fade-floor" type="range" min="5" max="100"><kbd>5</kbd></div>
   </div>
-  <label class="check" title="Pitch across, time down, like a map"><input id="above" type="checkbox"><span>Floor from above</span><kbd>3</kbd></label>
   <div id="show-sound">
     <h3>Sound <em id="why-sound"></em></h3>
     <label class="line"><span>Sources</span><select id="mode"><option value="1">Loudest only</option><option value="4" selected>Several</option><option value="0">No marks</option></select></label>
@@ -156,7 +159,7 @@
     <label class="check"><input id="g-inside" type="checkbox"><span>Inside my boxes and circles</span></label>
   </div>
   <h3>Picture</h3>
-  <div class="two left"><button id="align-2" class="chip" title="Put heat exactly on the camera picture"><svg aria-hidden="true"><use href="#i-both"/></svg>Align</button><button id="r-better" class="chip" aria-pressed="false" title="Less noise, sharper edges (U)"><svg aria-hidden="true"><use href="#i-better"/></svg><span>Sharpen</span></button><button id="r-compare" class="chip" aria-pressed="false" title="Show only what changes from this moment on (C)"><svg aria-hidden="true"><use href="#i-compare"/></svg>Compare</button><button id="turn" class="chip"><svg aria-hidden="true"><use href="#i-turn"/></svg>Turn 90°</button></div>
+  <div class="two left"><button id="align-2" class="chip" title="Put heat, camera and sound exactly on each other"><svg aria-hidden="true"><use href="#i-both"/></svg>Align</button><button id="r-better" class="chip" aria-pressed="false" title="Less noise, sharper edges (U)"><svg aria-hidden="true"><use href="#i-better"/></svg><span>Sharpen</span></button><button id="r-compare" class="chip" aria-pressed="false" title="Show only what changes from this moment on (C)"><svg aria-hidden="true"><use href="#i-compare"/></svg>Compare</button><button id="turn" class="chip"><svg aria-hidden="true"><use href="#i-turn"/></svg>Turn 90°</button></div>
   <label class="line" title="Marks and graphs still measure this moment"><span>Heat shown</span><select id="trail"><option value="">This moment</option><option value="max">Highest so far</option><option value="min">Lowest so far</option></select></label>
   <label class="line" title="Before and after: only what differs from another recording of the same place"><span>Compare with</span><select id="r-before"></select></label>
   <details><summary>More</summary>
@@ -194,17 +197,16 @@
 </aside>
 <aside id="p-graphs" class="pop" aria-label="Graphs" hidden>
   <div class="head"><h3>Graphs</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
-  <p class="note">Each one opens as a window that you can move.</p>
   <div id="w-list"></div><div id="w-more"></div>
 </aside>
 <aside id="p-notes" class="pop" aria-label="Notes" hidden>
   <div class="head"><h3>Notes</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
   <form id="note"><input id="text" placeholder="Write a note" aria-label="Note at this moment" maxlength="200"><button class="chip main">Add</button></form>
-  <p class="note">It is put at the moment you see now, <b id="note-at">0.00 s</b>.</p>
   <div id="notes"></div>
 </aside>
 
-<div id="align-bar" class="strip" role="group" aria-label="Align heat with the camera picture" hidden>
+<div id="align-bar" class="strip" role="group" aria-label="Line up" hidden>
+  <div class="views styles" role="group" aria-label="What is moved"><button data-place="heat">Heat</button><button data-place="camera">Camera</button><button data-place="sound">Sound</button></div>
   <button id="al-auto" class="chip">Automatic</button>
   <div class="views styles" role="group" aria-label="A corner does this"><button data-corner="size">Resize</button><button data-corner="pull">Distort</button></div>
   <label>See through <input id="al-fade" type="range" min="10" max="100"></label>
@@ -229,12 +231,12 @@
 <aside id="film-side" aria-label="Video" hidden>
   <div id="f-edit">
     <div id="f-none"><div class="head"><h3>Your video</h3></div>
-      <p class="note">Turn the picture, choose a moment and add a keyframe. Do it again. The video glides from one to the next.</p>
+      <p class="note">A keyframe holds a view and a moment. The video glides from one to the next.</p>
       <button id="f-auto" class="chip full"><svg aria-hidden="true"><use href="#i-wand"/></svg>Suggest a video</button>
       <button id="f-swing" class="chip full" title="This moment stands still, the view swings around it. It can run round and round."><svg aria-hidden="true"><use href="#i-turn"/></svg>Swing around this moment</button>
-      <p class="note had">It replaces this video. Undo brings it back.</p></div>
+      <p class="note had">Replaces this video.</p></div>
     <div id="f-key"><div class="head"><i class="diamond"></i><h3 id="f-name">Keyframe</h3><button id="f-del" class="round" aria-label="Delete this keyframe" title="Delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div>
-      <p class="note">It keeps the view, the layers and the moment you set now.</p>
+      <p class="note">Changes are kept at once.</p>
       <label class="line"><span>Recording at</span><input id="f-t" type="number" step="0.1" min="0"><i>s</i></label>
       <label class="line"><span>Video at</span><input id="f-v" type="number" step="0.1" min="0"><i>s</i></label>
       <label class="line"><span>Speed to here</span><input id="f-speed" type="number" step="0.1" min="0.05"><i>x</i></label>
@@ -271,7 +273,7 @@
 
 <footer>
   <div id="transport">
-    <div class="start"><span id="clock"></span><span id="film-add" hidden><button id="f-add" class="chip" title="Add keyframe (K)"><svg aria-hidden="true"><use href="#i-keyframe"/></svg><span>Add keyframe</span></button><button id="f-cap" class="chip"><svg aria-hidden="true"><use href="#i-caption"/></svg><span>Add caption</span></button></span></div>
+    <div class="start"><span id="clock"></span><span id="film-add" hidden><button id="f-add" class="chip" title="Add keyframe (K)"><svg aria-hidden="true"><use href="#i-keyframe"/></svg><span>Add keyframe</span></button><button id="f-cap" class="chip"><svg aria-hidden="true"><use href="#i-caption"/></svg><span>Add caption</span></button></span><span id="edit-do" hidden><button id="e-add" class="chip" title="Add sound or video files. They are lined up by their sound and picture"><svg aria-hidden="true"><use href="#i-plus"/></svg><span>Add</span></button><button id="e-split" class="chip" title="Split here (C)"><svg aria-hidden="true"><use href="#i-cut"/></svg><span>Split</span></button><button id="e-del" class="chip" title="Leave this part out (Delete)"><svg aria-hidden="true"><use href="#i-trash"/></svg><span>Leave out</span></button><input id="e-files" type="file" multiple accept="audio/*,video/*,.wav,.mkv,.mov" hidden></span></div>
     <div class="mid"><button id="before" class="round" aria-label="Previous moment" title="Previous label (J)"><svg><use href="#i-prev"/></svg></button><button id="play" class="round big" aria-label="Play"><svg><use href="#i-play"/></svg></button><button id="after" class="round" aria-label="Next moment" title="Next label (K)"><svg><use href="#i-next"/></svg></button></div>
     <div class="end"><span id="hear"><button id="listen" class="chip" title="Listen to the chosen band (M)" aria-pressed="false"><svg aria-hidden="true"><use href="#i-ear"/></svg><span>Listen</span></button><select id="which" aria-label="Listen to"><option value="aimed">Aimed</option><option value="mic">One mic</option></select></span>
       <select id="speed" aria-label="Playback speed"><option value="0.1">0.1x</option><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select><button id="f-more" class="chip">Settings</button></div>
@@ -279,14 +281,15 @@
   <canvas id="film" tabindex="0" aria-label="Video. Drag to move, drag a keyframe or caption to change it." hidden></canvas>
   <div id="moments" role="group" aria-label="Moments"></div>
   <canvas id="time" tabindex="0" aria-label="Time line. Drag to move."></canvas>
+  <div id="tracks" role="group" aria-label="Streams" hidden><div id="lane-names"></div><canvas id="lanes" aria-label="One line for each stream. Drag a part to move it, its ends to trim it."></canvas></div>
 </footer>
 
 <dialog id="library" aria-label="Open and save">
   <section>
-    <div class="head"><label class="chip main"><svg aria-hidden="true"><use href="#i-folder"/></svg>Open files<input id="files" type="file" multiple hidden></label><button id="record" class="chip rec" title="Records what the connected devices see, up to a minute" hidden>New recording</button><span class="gap"></span><button class="round" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <div class="head"><label class="chip main"><svg aria-hidden="true"><use href="#i-folder"/></svg>Open files<input id="files" type="file" multiple hidden></label><button id="record" class="chip rec" title="Up to a minute, with the cameras and microphones you choose" hidden>New recording</button><span class="gap"></span><button class="round" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
     <h3>Recordings</h3>
     <div id="cards"></div>
-    <p class="note">What you draw, write and set is kept with each recording. You do not need to save it.</p>
+    <p class="note">Everything you change is saved by itself.</p>
   </section>
   <section id="saves">
     <h3 id="saves-of">Save</h3>
@@ -300,20 +303,27 @@
       <button id="frame" class="chip full">This frame, as CSV</button><button id="mat" class="chip full">All frames, for MATLAB</button><button id="model" class="chip full">Pictures for a 3D model</button></details>
   </section>
 </dialog>
+<dialog id="sources" aria-label="New recording">
+  <div class="head"><h2>New recording</h2><button id="n-again" class="round" title="Look again" aria-label="Look again"><svg aria-hidden="true"><use href="#i-redo"/></svg></button><button class="round" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <label class="line"><span>Sound camera</span><select id="n-sound"></select></label>
+  <label class="line"><span>Heat camera</span><select id="n-heat"></select></label>
+  <label class="line"><span>Camera</span><select id="n-camera"></select></label>
+  <h3>Microphones</h3>
+  <div id="n-mics"></div>
+  <p id="n-text" class="note" role="status"></p>
+  <button id="n-go" class="chip main full">Record</button>
+</dialog>
 <dialog id="keys" aria-label="Keys">
   <div class="head"><h2>Keys</h2><button class="round" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
-  <h3>Right where you point</h3>
-  <dl><dt><kbd>Right click</kbd> or hold</dt><dd>A menu for that place: picture, spectrum, colour scale, time line, video line and the lock</dd><dt><kbd>Double click</kbd></dt><dd>Picture: go closer. Spectrum: only the strongest tone there. Heat scale: fit the recording. Sound scale: next range. Time line: nearest label. Video line: add a keyframe, or change a caption</dd></dl>
-  <h3>Move</h3>
-  <dl><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Slide</dd><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn</dd><dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Tilt</dd><dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom</dd><dt><kbd>Z</kbd></dt><dd>Go to the selected shape or the strongest spot</dd><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Front, 3D, the floor from above</dd></dl>
-  <h3>Layers</h3>
-  <dl><dt><kbd>X</kbd></dt><dd>Only sound, or only heat</dd><dt><kbd>Y</kbd></dt><dd>Mix: both in full</dd><dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>A step towards sound or heat</dd><dt><kbd>4</kbd> <kbd>5</kbd></dt><dd>Camera or floor on or off</dd><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Distance between layers</dd><dt><kbd>;</kbd> <kbd>'</kbd></dt><dd>Height</dd></dl>
-  <h3>Measure</h3>
-  <dl><dt><kbd>P</kbd> <kbd>L</kbd> <kbd>B</kbd> <kbd>O</kbd></dt><dd>Point, line, box, circle</dd><dt><kbd>Shift</kbd></dt><dd>Keep the tool while drawing</dd><dt><kbd>I</kbd></dt><dd>Analyse</dd><dt><kbd>U</kbd></dt><dd>Sharpen heat</dd><dt><kbd>G</kbd></dt><dd>Layers</dd><dt><kbd>T</kbd></dt><dd>Lock the colours</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>On the spectrum or colour scale: move it, with Shift wider or narrower</dd><dt><kbd>C</kbd></dt><dd>Compare with this moment</dd><dt><kbd>Delete</kbd></dt><dd>Delete the selected one</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo, with <kbd>Y</kbd> redo</dd><dt><kbd>Shift</kbd></dt><dd>While pulling a corner of a circle: an oval</dd><dt><kbd>Esc</kbd></dt><dd>Let go</dd></dl>
-  <h3>Time</h3>
-  <dl><dt><kbd>Space</kbd></dt><dd>Play or stop</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>One frame, with Shift one second</dd><dt><kbd>H</kbd></dt><dd>Go to the loudest or hottest moment</dd><dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Previous or next label</dd><dt><kbd>M</kbd></dt><dd>Listen</dd><dt><kbd>N</kbd></dt><dd>Note</dd><dt><kbd>V</kbd></dt><dd>Video or explore</dd><dt><kbd>K</kbd></dt><dd>Add a keyframe (while making a video)</dd></dl>
+  <div class="cols">
+  <section><h3>Mouse and finger</h3><dl><dt><kbd>Right click</kbd> or hold</dt><dd>A menu for that place: picture, spectrum, colour scale, time line, video line and the lock</dd><dt><kbd>Double click</kbd></dt><dd>Picture: go closer. Spectrum: only the strongest tone there. Heat scale: fit the recording. Sound scale: next range. Time line: nearest label. Video line: add a keyframe, or change a caption</dd></dl></section>
+  <section><h3>Move</h3><dl><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Slide</dd><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn</dd><dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Tilt</dd><dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom</dd><dt><kbd>Z</kbd></dt><dd>Go to the selected shape or the strongest spot</dd><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Front, 3D, Top</dd></dl></section>
+  <section><h3>Layers</h3><dl><dt><kbd>X</kbd></dt><dd>Only sound, or only heat</dd><dt><kbd>Y</kbd></dt><dd>Mix: both in full</dd><dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>A step towards sound or heat</dd><dt><kbd>4</kbd> <kbd>5</kbd></dt><dd>Camera or wave on or off</dd><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Distance between layers</dd><dt><kbd>;</kbd> <kbd>'</kbd></dt><dd>Height</dd></dl></section>
+  <section><h3>Measure</h3><dl><dt><kbd>P</kbd> <kbd>L</kbd> <kbd>B</kbd> <kbd>O</kbd></dt><dd>Point, line, box, circle</dd><dt><kbd>Shift</kbd></dt><dd>Keep the tool while drawing</dd><dt><kbd>I</kbd></dt><dd>Analyse</dd><dt><kbd>U</kbd></dt><dd>Sharpen heat</dd><dt><kbd>G</kbd></dt><dd>Layers</dd><dt><kbd>T</kbd></dt><dd>Lock the colours</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>On the spectrum or colour scale: move it, with Shift wider or narrower</dd><dt><kbd>C</kbd></dt><dd>Compare with this moment</dd><dt><kbd>Delete</kbd></dt><dd>Delete the selected one</dd><dt><kbd id="k-undo">Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo, with <kbd id="k-redo">Y</kbd> redo</dd><dt><kbd>Shift</kbd></dt><dd>While pulling a corner of a circle: an oval</dd><dt><kbd>Esc</kbd></dt><dd>Let go</dd></dl></section>
+  <section><h3>Time</h3><dl><dt><kbd>Space</kbd></dt><dd>Play or stop</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>One frame, with Shift one second</dd><dt><kbd>H</kbd></dt><dd>Go to the loudest or hottest moment</dd><dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Previous or next label</dd><dt><kbd>M</kbd></dt><dd>Listen</dd><dt><kbd>N</kbd></dt><dd>Note</dd><dt><kbd>V</kbd></dt><dd>Video or explore</dd><dt><kbd>K</kbd></dt><dd>Add a keyframe (while making a video)</dd><dt><kbd>C</kbd> <kbd>Delete</kbd></dt><dd>In Edit: split here, leave the chosen part out. Alt while dragging: do not catch on other parts</dd></dl></section>
+  </div>
 </dialog>
-<aside id="looks" aria-label="Style" hidden></aside>
+<aside id="looks" class="pop" aria-label="Style" hidden></aside>
 <div id="panels"></div>
 <div id="tip" hidden></div>
 <div id="toast" role="status" hidden><i></i><span></span><button id="toast-do" class="chip" hidden></button><button id="toast-x" class="round" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>

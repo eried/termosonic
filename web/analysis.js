@@ -1,4 +1,6 @@
 // Measuring, enhancing, aligning and exporting. No DOM use, so it runs in Node tests too.
+import { tidyTracks } from "./tracks.js";
+
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 // ---------- shapes ----------
@@ -96,12 +98,14 @@ export function track(shape, frames, start, w, h, reach = 10) {
 // How the heat picture lies on the camera picture, as a 3 x 3 matrix by rows. Both in parts of the width from their middle, y
 // down. pull: how far each corner (top left, top right, bottom right, bottom left) is moved, before size, angle and shift.
 export const CORNERS = [[-0.5, -0.375], [0.5, -0.375], [0.5, 0.375], [-0.5, 0.375]];
-const times = (a, b) => Array.from({ length: 9 }, (_, n) => { const r = n - n % 3, c = n % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
+export const times = (a, b) => Array.from({ length: 9 }, (_, n) => { const r = n - n % 3, c = n % 3; return a[r] * b[c] + a[r + 1] * b[c + 3] + a[r + 2] * b[c + 6]; });
 export function turnedBack([a, b, c, d, e, f, g, h, i]) { // the inverse, up to a factor
   const m = [e * i - f * h, c * h - b * i, b * f - c * e, f * g - d * i, a * i - c * g, c * d - a * f, d * h - e * g, b * g - a * h, a * e - b * d], k = a * m[0] + b * m[3] + c * m[6];
   return m.map(x => x / k);
 }
-export function placing({ x, y, size, angle, pull }) {
+// m: the matrix itself, where a place is put together from others.
+export function placing({ x, y, size, angle, pull, m: ready }) {
+  if (ready) return ready;
   const c = size * Math.cos(angle), s = size * Math.sin(angle), m = [c, -s, x, s, c, y, 0, 0, 1];
   if (!pull?.flat().some(Boolean)) return m;
   const [p0, p1, p2, p3] = CORNERS.map(([u, v], i) => [u + pull[i][0], v + pull[i][1]]); // from the unit square to these four
@@ -111,6 +115,10 @@ export function placing({ x, y, size, angle, pull }) {
   const all = times(m, times(q, [1, 0, 0.5, 0, 1 / 0.75, 0.5, 0, 0, 1]));
   return all.map(x => x / all[8]);
 }
+// The same for a picture of another shape, h / w: it fits inside the 4 : 3 frame, and its own corners are pulled.
+export const inFrame = ratio => { const k = Math.min(1, 0.75 / ratio); return [k, 0, 0, 0, k * ratio / 0.75, 0, 0, 0, 1]; };
+export const ASIS = { x: 0, y: 0, size: 1, angle: 0, pull: null };
+export const pictureAt = (place, ratio = 0.75) => times(times(placing({ ...ASIS, ...place, pull: null }), inFrame(ratio)), placing({ ...ASIS, pull: place?.pull }));
 export const through = (m, x, y) => { const w = m[6] * x + m[7] * y + m[8]; return w > 0 ? [(m[0] * x + m[1] * y + m[2]) / w, (m[3] * x + m[4] * y + m[5]) / w] : null; };
 // Can a picture be pulled like this? No corner may fold inwards.
 export function holds(pull) {
@@ -291,11 +299,16 @@ export function gridCsv(f, w, h, change) {
 }
 
 // What was kept with a recording, from any version or edited by hand. What cannot be used is left out, so that the rest still opens.
+export function tidyPlace(p) {
+  const num = Number.isFinite, a = { x: 0, y: 0, size: 1, angle: 0, ...p };
+  return p && [a.x, a.y, a.size, a.angle].every(num) && a.size > 0 ? { x: a.x, y: a.y, size: a.size, angle: a.angle, pull: Array.isArray(a.pull) && a.pull.length === 4 && a.pull.every(p => Array.isArray(p) && p.length === 2 && p.every(num)) ? a.pull : null } : undefined;
+}
 export function tidy(s) {
   const num = Number.isFinite, list = x => Array.isArray(x) ? x.filter(y => y && typeof y === "object") : [], at = p => num(p?.u) && num(p?.v), three = p => Array.isArray(p) && p.length === 3 && p.every(num);
   if (!s || typeof s !== "object" || Array.isArray(s)) return {};
-  const out = { ...s }, a = { x: 0, y: 0, size: 1, angle: 0, ...s.align };
-  out.align = s.align && [a.x, a.y, a.size, a.angle].every(num) && a.size > 0 ? { ...a, pull: Array.isArray(a.pull) && a.pull.length === 4 && a.pull.every(p => Array.isArray(p) && p.length === 2 && p.every(num)) ? a.pull : null } : undefined;
+  const out = { ...s };
+  out.align = tidyPlace(s.align);
+  if (s.tracks) out.tracks = tidyTracks(s.tracks, tidyPlace);
   out.shapes = list(s.shapes).filter(x => ["point", "line", "box", "ellipse"].includes(x.type) && at(x.a) && (x.type === "point" || at(x.b))).map((x, i) => ({ ...x, b: at(x.b) ? x.b : { ...x.a }, name: String(x.name || `Shape ${i + 1}`) }));
   out.notes = list(s.notes).filter(n => num(n.t));
   if (s.film) out.film = { ...s.film, format: ["16:9", "9:16", "1:1", "4:3"].includes(s.film.format) ? s.film.format : "16:9", captions: list(s.film.captions).filter(c => num(c.from) && num(c.to)),

@@ -10,6 +10,7 @@ import * as x from "../web/mix.js";
 import * as p from "../web/palettes.js";
 import { mp4 } from "../web/mp4.js";
 import { stateAt, mixPose, filmLength, seenFrom } from "../web/film.js";
+import { FOV, middle, needs } from "../web/fit.js";
 
 const near = (x, y, e = 1e-6) => assert.ok(Math.abs(x - y) <= e, `${x} is not ${y}`);
 
@@ -195,4 +196,16 @@ test("the slider from sound to heat rests at three stops and never jumps", () =>
   assert.deepEqual([old("mix", 0.7, 0.85), old("sound", 0.7, 0.85), old("sound", 0, 0.85), old("heat", 0.7, 0)].map(k => k.at), [0.5, 0.49, 0, 1]);
   assert.equal(old("sound", 0, 0.85).look.heat, 0.7); // its strength comes back with the slider
   assert.equal(x.placed({ at: 0.3, look: {} }).at, 0.3);
+});
+
+test("the whole scene fits: the camera stands far enough, in every shape and all along a swing", () => {
+  const t = Math.tan(FOV * Math.PI / 360), corners = [[-2, 0, 0], [2, 3, 0], [2, 0, 4.25], [-2, 0.6, 4.25]], at = middle(3);
+  for (const aspect of [16 / 9, 4 / 3, 1, 9 / 16]) for (let turn = -0.65; turn <= 0.651; turn += 0.13) {
+    const { from } = seenFrom({ look: at, from: [0.55, 0.4, 1] }, turn), size = Math.hypot(...from), n = from.map(v => v / size), d = needs({ look: at, from }, aspect), flat = Math.hypot(n[0], n[2]);
+    for (const p of corners) {
+      const q = p.map((v, i) => v - at[i]), deep = d - (q[0] * n[0] + q[1] * n[1] + q[2] * n[2]), x = (q[0] * n[2] - q[2] * n[0]) / flat, y = q[1] * flat - n[1] * (q[0] * n[0] + q[2] * n[2]) / flat;
+      assert.ok(deep > 0 && Math.abs(x) <= deep * t * aspect + 1e-9 && Math.abs(y) <= deep * t + 1e-9, `${aspect} ${turn} ${p}`);
+    }
+  }
+  assert.ok(needs({ look: at, from: [0, 0, 1] }, 9 / 16) > needs({ look: at, from: [0, 0, 1] }, 16 / 9));
 });

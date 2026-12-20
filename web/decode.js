@@ -57,6 +57,23 @@ export class SoundStream {
   get time() { return this.n / this.fs; }
 }
 
+// A microphone alone, in the form of a sound camera that never finds a place: its maps are empty. x: -32768 to 32767.
+const EMPTY = new Float32Array(CELLS);
+export class MicStream {
+  constructor(fs, max) { Object.assign(this, { fs, alone: true, mic: new Float32Array(max), n: 0, maps: [], peak: [], contrast: [], mapTime: [], gaps: 0, bad: 0, odd: null }); this.aimed = this.mic; }
+  add(x) {
+    const step = Math.round(this.fs / 25), m = Math.min(x.length, this.mic.length - this.n);
+    this.mic.set(x.subarray(0, m), this.n); this.n += m;
+    while ((this.maps.length + 1) * step <= this.n) {
+      let s = 0; for (let i = this.maps.length * step + 1; i < (this.maps.length + 1) * step; i++) { const d = this.mic[i] - this.mic[i - 1]; s += d * d; } // high sound counts more, as with a sound camera
+      this.maps.push(EMPTY); this.peak.push(s / step); this.contrast.push(0); this.mapTime.push(this.maps.length * step / this.fs);
+    }
+  }
+  feed(b) { const v = new DataView(b.buffer, b.byteOffset, b.byteLength), x = new Float32Array(b.length >> 1); for (let i = 0; i < x.length; i++) x[i] = v.getInt16(2 * i, true); this.add(x); }
+  get time() { return this.n / this.fs; }
+}
+export function micSound(x, fs) { const s = new MicStream(fs, x.length); s.add(x); return s; }
+
 export function decodeSound(b, info) {
   const s = new SoundStream(info, Math.ceil(b.length / 1604) * PAIRS);
   s.feed(b);

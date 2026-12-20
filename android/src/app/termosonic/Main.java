@@ -160,10 +160,10 @@ public final class Main extends Activity {
             return true;
         }
 
-        @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> back, FileChooserParams p) { // a style file
+        @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> back, FileChooserParams p) { // a style file, or sound and video for a recording
             if (asked != null) asked.onReceiveValue(null);
             asked = back;
-            pick(FILE, false);
+            pick(FILE, p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE);
             return true;
         }
 
@@ -211,6 +211,20 @@ public final class Main extends Activity {
         @JavascriptInterface public void add() { runOnUiThread(() -> pick(ADD, true)); }
 
         @JavascriptInterface public void remove(String name, boolean gone) { recordings.remove(name, gone); }
+
+        @JavascriptInterface public boolean streamStart(String name, String file) {
+            try { return recordings.streamStart(name, file); } catch (IOException e) { Log.e("stream", "start", e); return false; }
+        }
+
+        @JavascriptInterface public boolean streamPart(String part) {
+            try { recordings.streamPart(Base64.decode(part, Base64.DEFAULT)); return true; } catch (IOException | RuntimeException e) { Log.e("stream", "part", e); return false; }
+        }
+
+        @JavascriptInterface public boolean streamEnd(boolean good) {
+            try { return recordings.streamEnd(good); } catch (IOException e) { Log.e("stream", "end", e); return false; }
+        }
+
+        @JavascriptInterface public boolean streamRemove(String name, String part) { return recordings.streamRemove(name, part); }
 
         /** Pictures and videos go where the gallery finds them, all else to Download. Returns the place, or "" if it failed. */
         @JavascriptInterface public String saveStart(String name, String mime) {

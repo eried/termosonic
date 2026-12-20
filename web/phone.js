@@ -21,3 +21,10 @@ export function saveFile(blob, name) {
     return place;
   });
 }
+
+// More sound or video beside a recording that is on this phone.
+export async function phoneStream(name, file, blob) {
+  const step = 3 << 19; let good = phone.streamStart(name, file);
+  for (let i = 0; good && i < blob.size; i += step) good = phone.streamPart(await base64(blob.slice(i, i + step)));
+  if (!phone.streamEnd(good)) throw new Error("the phone could not write the file. Is it full?");
+}

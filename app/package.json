@@ -1,7 +1,7 @@
 {
   "name": "stethotherm",
   "productName": "Termosonic",
-  "version": "0.7.8",
+  "version": "0.8.0",
   "description": "See heat and sound together: record, replay, measure",
   "author": "Termosonic contributors",
   "license": "Apache-2.0",
@@ -38,7 +38,10 @@
     },
     "mac": {
       "target": "dmg",
-      "category": "public.app-category.utilities"
+      "category": "public.app-category.utilities",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "timestamp": "none"
     },
     "linux": {
       "target": "AppImage",

@@ -37,6 +37,17 @@ def coeff(mics=64):
     return bytes(12) + struct.pack("<5f", 1.5, 0, 0, 60, 40) + bytes(5) + struct.pack("<H", mics)
 
 
+def live_window():
+    """The old window needs Tk and Pillow, which not every Python has. Nothing else does."""
+    try:
+        import fotric_live
+    except ModuleNotFoundError as e:
+        if e.name not in ("tkinter", "_tkinter", "PIL"):
+            raise
+        raise unittest.SkipTest(f"{e.name} is not installed") from None
+    return fotric_live
+
+
 class Decode(unittest.TestCase):
     def test_every_split_gives_the_same_packets(self):
         raw = b"xK" + reply(0x83) + b"\0" + sound(0) + b"\0" + b"KG\x02\0\0" + part(1, 0, range(384))
@@ -66,15 +77,21 @@ class Decode(unittest.TestCase):
         d = fd.decode(part(0, 0, bad) + part(1, 1, v), False)
         self.assertEqual((d.bad_values, np.argwhere(np.isnan(d.maps[0].T.ravel())).ravel().tolist()), (4, [3, 9, 20, 30]))
 
+    def test_a_missing_driver_is_told_in_plain_words(self):
+        def missing(name):
+            raise FileNotFoundError(name)
+        with unittest.mock.patch.object(fc.ct, "WinDLL", missing, create=True), self.assertRaisesRegex(RuntimeError, "D2XX driver"):
+            fc.Link()
+
     def test_picture_is_dark_without_a_clear_source(self):
-        import fotric_live as fl
+        fl = live_window()
         m = np.full((24, 32), 0.04)
         self.assertEqual(fl.picture(m).getpixel((700, 100)), (0, 0, 0))
         m[20, 26] = 4
         self.assertGreater(fl.picture(m).getpixel((662, 512))[0], 150)  # blended at 75 %
 
     def test_overlay_keeps_the_camera_picture_away_from_the_source(self):
-        import fotric_live as fl
+        fl = live_window()
         from PIL import Image
         back, m = Image.new("RGB", (640, 480), (10, 20, 200)), np.full((24, 32), 0.01)
         m[20, 26] = 4
@@ -83,7 +100,7 @@ class Decode(unittest.TestCase):
         self.assertGreater(im.getpixel((662, 512))[0], 150)
 
     def test_live_pieces_lose_no_map(self):
-        import fotric_live as fl
+        fl = live_window()
         raw = b"".join(part(2 * i, 0, [i + 1] * 384) + b"\0" + sound(i) + b"\0" + part(2 * i + 1, 1, [i + 1] * 384) + b"\0" for i in range(5))
         for step in (100, 1543, 5000, len(raw)):
             m = fl.Maps()
@@ -93,7 +110,7 @@ class Decode(unittest.TestCase):
             self.assertEqual(len(m.audio), 1000, step)
 
     def test_spectrum_finds_a_tone(self):
-        import fotric_live as fl
+        fl = live_window()
         x = (1000 * np.sin(2 * np.pi * 30000 / 200000 * np.arange(40000))).astype("i4")
         self.assertAlmostEqual(np.argmax(fl.spectrum_db(x)) * 200000 / 4096, 30000, delta=50)
         self.assertEqual(fl.spectrum_picture(np.zeros((0, 2), "i4"), (10000, 45000)).size, fl.PLOT)

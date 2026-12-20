@@ -3,9 +3,9 @@
 import * as THREE from "three";
 import { OrbitControls } from "./vendor/OrbitControls.js";
 import { PALETTES, SIZE, table } from "./palettes.js";
-import { placing } from "./analysis.js";
+import { DEPTH, FOV } from "./fit.js";
 
-const W = 4, H = 3, DEPTH = 4.2, FOV = 36;
+const W = 4, H = 3;
 export const half = v => THREE.DataUtils.toHalfFloat(v); // for floor rows
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
@@ -156,7 +156,7 @@ export class Stage {
     this.scene.add(this.wall);
     this.ray = new THREE.Raycaster();
     this.turn = 0; this.height = 1; this.raise = 1; this.view = "3d"; this.move = null; this.layers = {}; this.focus = "sound";
-    this.look = { picture: 1, heat: 0.92, sound: 0.85, floor: 1, spread: 0 }; this.at = 0.5; this.mixing = false; this.lift = { heat: 0, sound: 0, mix: 0 }; this.held = {};
+    this.look = { picture: 1, heat: 0.92, sound: 0.85, floor: 1, spread: 0 }; this.at = 0.5; this.mixing = false; this.cut = {}; this.lift = { heat: 0, sound: 0, mix: 0 }; this.held = {};
     this.luts = {};
     for (const [n, p] of [["sound", "Ocean"], ["heat", "Iron"], ["floor", "Iron"], ["mix", "Dusk"]]) {
       const t = this.luts[n] = new THREE.DataTexture(table(PALETTES[p]), SIZE, 1, THREE.RGBAFormat);
@@ -171,7 +171,8 @@ export class Stage {
           gl_FragColor = vec4(gl_FrontFacing ? c : c * .35, 1.); }`, side: THREE.DoubleSide }));
     const edge = new THREE.LineSegments(new THREE.EdgesGeometry(picture.geometry), new THREE.LineBasicMaterial({ color: 0x55606c }));
     this.wall.add(picture, edge);
-    this.picture = picture;
+    this.picture = picture; this.edge = edge;
+    picture.matrixAutoUpdate = edge.matrixAutoUpdate = false;
   }
 
   relief(name, cols, rows, sx, sy, smooth, glow) {
@@ -211,7 +212,7 @@ export class Stage {
     if (!l) return;
     if (still) { this.remove("floor"); return; }
     const lut = l.uniforms.uLut.value.clone(); // the colours of the floor are about to change
-    lut.source = new THREE.Source({ ...lut.image, data: lut.image.data.slice() }); lut.needsUpdate = true;
+    lut.source = new THREE.TextureSource({ ...lut.image, data: lut.image.data.slice() }); lut.needsUpdate = true;
     l.uniforms.uLut.value = lut;
     this.leaving = { ...l, lut, at: (1 - up) / 2 }; // from the height it has now
     delete this.layers.floor;
@@ -296,9 +297,9 @@ export class Stage {
     return true;
   }
 
-  // Fly to "front", "3d" or "above". "floor" is low over the floor, for videos.
   // How far back the whole scene needs the camera in a picture of this shape, against other shapes.
   reach(aspect) { return Math.max(this.high + 1.5, (this.wide + 1.9) / aspect); }
+  // Fly to "front", "3d" or "top" (the floor as a map: what was when). "floor" is low over the floor, for videos.
   go(view, now = false) {
     this.view = view;
     const t = Math.tan(FOV * Math.PI / 360), part = [this.free.w / this.w, this.free.h / this.h], h = this.high;
@@ -307,7 +308,7 @@ export class Stage {
       front: [[0, h / 2, 0], [0, 0, 1], fit(this.wide, h)],
       "3d": [[0, h * 0.34, 0.9], [0.55, 0.4, 1], fit(this.wide + 1.9, h + 1.5) + 1.2],
       floor: [[0, 0.5, 1.9], [-0.3, 0.75, 1], fit(this.wide + 0.8, 3.4) + 1.9],
-      above: [[0, 0, DEPTH / 2], [0, 1, 0.001], fit(this.wide + 1.4, DEPTH + 0.7)], // the floor as a map: what was when
+      top: [[0, 0, DEPTH / 2], [0, 1, 0.001], fit(this.wide + 1.4, DEPTH + 0.7)],
     }, [target, dir, dist] = poses[view];
     const to = { target: new THREE.Vector3(...target) };
     to.position = new THREE.Vector3(...dir).normalize().multiplyScalar(dist).add(to.target);
@@ -353,7 +354,7 @@ export class Stage {
       l.uniforms.uHeight.value = this.lift[n] * l.tall * l.size * this.height * this.raise; // a smaller picture has lower hills
       const under = i === 1 && this.shown("heat") > 0.01 ? this.layers.heat.uniforms.uHeight.value * Math.min(1, away * 2) : 0; // stay clear of the hills behind
       this.put(l, [0.012, 0.02, 0.012][i] + under + away * (this.layers.heat && i === 1 ? 2 : 1));
-      l.uniforms.uOpacity.value = n === "mix" ? 0.95 * blend : this.shown(n) * (1 - blend);
+      l.uniforms.uOpacity.value = (n === "mix" ? 0.95 * blend : this.shown(n) * (1 - blend));
       l.mesh.visible = l.uniforms.uOpacity.value > 0.01;
     });
     if (this.layers.sound) this.layers.sound.mesh.material.depthTest = this.focus === "sound" || away > 0.05;
@@ -368,9 +369,10 @@ export class Stage {
     return moving;
   }
 
-  // Where the heat picture lies on the camera picture: shift in parts of the width, size, angle in radians.
-  alignHeat(align) {
-    for (const n of ["heat", "mix"]) { const l = this.layers[n]; if (l) { l.place = placing(align); l.size = align.size; this.put(l, l.z ?? 0.012); } }
+  // Where a picture lies on the wall, as a matrix in parts of its width, y down. size: how large it is there.
+  setPlace(name, place, size = 1) {
+    if (name === "camera") { for (const mesh of [this.picture, this.edge]) this.put({ mesh, place }, 0); return; }
+    for (const n of name === "heat" ? ["heat", "mix"] : [name]) { const l = this.layers[n]; if (l) { l.place = place; l.size = size; this.put(l, l.z ?? 0.012); } }
   }
   // Puts a layer on the wall, z in front of it. With pulled corners the last row is not 0 0 0 1; every point is divided by it.
   put(l, z) {
@@ -379,10 +381,10 @@ export class Stage {
     l.mesh.matrix.set(a, -b, 0, c * W, -d, e, 0, -f * W, g / W * z, -h / W * z, 1, i * z, g / W, -h / W, 0, i);
     l.mesh.matrixWorldNeedsUpdate = true;
   }
-  // How much of heat or sound is seen, from the slider and from its own strength.
-  shown(name) { return this.layers[name] ? this.look[name] * Math.min(1, 2 * (name === "heat" ? this.at : 1 - this.at)) : 0; }
+  // How much of heat or sound is seen, from the slider and from its own strength. `cut`: left out at this moment, in Edit.
+  shown(name) { return this.layers[name] && !this.cut[name] ? this.look[name] * Math.min(1, 2 * (name === "heat" ? this.at : 1 - this.at)) : 0; }
   // How much of the picture that a formula makes of both. It comes in on the way from one end to the other.
-  get blend() { return this.mixing && this.layers.mix ? Math.min(1, Math.min(this.at, 1 - this.at) / 0.2) : 0; }
+  get blend() { return this.mixing && this.layers.mix && !this.cut.heat && !this.cut.sound ? Math.min(1, Math.min(this.at, 1 - this.at) / 0.2) : 0; }
   // With both as one picture, places on heat lie on that picture.
   layer(name) { return this.blend > 0.5 && name === "heat" ? this.layers.mix : this.layers[name]; }
   zoomBy(k) { // nearer (k over 1) or farther
@@ -402,6 +404,7 @@ export class Stage {
     l.mesh.updateWorldMatrix(true, false);
     return this.toScreen(l.mesh.localToWorld(new THREE.Vector3((u - 0.5) * W, (0.5 - v) * H, z + 0.008)));
   }
+  wallOnScreen(x, y) { this.wall.updateWorldMatrix(true, false); return this.toScreen(this.wall.localToWorld(new THREE.Vector3(x * W, -y * W, 0.02))); } // parts of its width from the middle, y down
   floorOnScreen(x, age) { return this.toScreen(new THREE.Vector3((x - 0.5) * W, 0, 0.05 + age * DEPTH)); }
   toScreen(p) {
     p.project(this.camera);
@@ -416,9 +419,9 @@ export class Stage {
   }
 
   // Place on the screen to a place on the relief, or null.
-  pick(x, y) {
+  pick(x, y, name = this.focus) {
     this.ray.setFromCamera(new THREE.Vector2(x / this.w * 2 - 1, 1 - y / this.h * 2), this.camera);
-    const l = this.layers[this.focus];
+    const l = this.layers[name];
     if (!l) return null;
     // Two points of the ray close to the picture, seen from the picture. Far away its pulled corners would fold space.
     const from = this.wall.worldToLocal(this.ray.ray.origin.clone()), way = this.wall.worldToLocal(this.ray.ray.origin.clone().add(this.ray.ray.direction)).sub(from), tall = l.uniforms.uHeight.value, n = 80;

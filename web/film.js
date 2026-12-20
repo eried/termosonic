@@ -4,6 +4,7 @@ import { mp4 } from "./mp4.js";
 import { plot } from "./panels.js";
 import { shiftDown } from "./dsp.js";
 import { placed } from "./mix.js";
+import { middle, needs } from "./fit.js";
 
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), mix = (a, b, k) => a + (b - a) * k;
 
@@ -67,7 +68,7 @@ export class Film {
     const { $, rec } = this.app, first = this.pane !== "save";
     this.whole = whole; this.pane = "save";
     for (const b of document.querySelectorAll("[data-what]")) { b.ariaPressed = (b.dataset.what === "all") === whole; b.disabled = b.dataset.what === "keys" && filmLength(this.data) <= 0.2; }
-    for (const p of ["heat", "sound", "camera"]) { const on = p === "camera" ? rec.pictures.length : rec[p]; $("x-" + p).disabled = !on; if (!on) $("x-" + p).checked = false; }
+    for (const p of ["heat", "sound", "camera"]) { const on = p === "camera" ? this.app.camera() : rec[p]; $("x-" + p).disabled = !on; if (!on) $("x-" + p).checked = false; }
     $("x-hear").disabled = !rec.sound;
     if (first) $("x-state").textContent = "";
     this.count(); this.refresh();
@@ -76,7 +77,7 @@ export class Film {
   parts() { return Object.keys(PARTS).filter(p => this.app.$("x-" + p)?.checked); }
   load(data) { this.data = { ...fresh(), ...data, show: { ...fresh().show, ...data?.show } }; this.data.keys = this.data.keys.map(placed); this.sel = null; this.v = 0; this.pane = ""; this.refresh(); }
   keep() { this.app.keep(); this.fill(); this.app.redraw(); }
-  get length() { return this.saving && this.whole ? this.app.rec.duration : filmLength(this.data); }
+  get length() { return this.saving && this.whole ? this.app.until() - this.app.first() : filmLength(this.data); }
 
   // Between which times a keyframe can stand.
   room(k) { const { keys } = this.data, i = keys.indexOf(k); return [i ? keys[i - 1].v + 0.1 : 0, keys[i + 1] ? keys[i + 1].v - 0.1 : 600]; }
@@ -100,8 +101,12 @@ export class Film {
   mixes() { const at = this.whole ? [this.still?.at ?? this.app.snapshot().at] : this.data.keys.map(k => k.at); return at.some(x => x > 0 && x < 1) || at.includes(0) && at.includes(1); }
   // Another shape: every view steps back or closer, so what was in the picture stays in it.
   shape(format) {
-    const { app, data } = this, reach = f => app.reach(FORMATS[f][0] / FORMATS[f][1]), by = reach(format) / reach(data.format);
-    for (const k of data.keys) k.pose = { look: [...k.pose.look], from: k.pose.from.map(x => x * by) };
+    const { app, data } = this, wide = f => FORMATS[f][0] / FORMATS[f][1], size = app.wall();
+    for (const { pose } of data.keys.map(k => Object.assign(k, { pose: { ...k.pose } }))) {
+      const far = f => needs(pose, wide(f), size), all = Math.hypot(...pose.from) > far(data.format) * 0.99; // the whole scene, or only a part of it
+      const by = all ? far(format) / far(data.format) : app.reach(wide(format)) / app.reach(wide(data.format));
+      pose.from = pose.from.map(x => x * by);
+    }
     data.format = format; this.keep(); app.resize(); if (data.keys.length) this.go(this.v);
   }
   // To the keyframe before or after.
@@ -136,15 +141,15 @@ export class Film {
     const { keys } = this.data, now = { ...this.app.snapshot() }, last = keys.at(-1), after = keys.indexOf(this.sel);
     if (after >= 0) {
       const a = keys[after], b = keys[after + 1], v = b ? (a.v + b.v) / 2 : a.v + 2, k = { v, move: "smooth", ...now };
-      keys.splice(after + 1, 0, k); this.sel = k; this.v = v; this.app.say(`Keyframe ${after + 2} added. Change the view or the moment, it keeps that.`); this.keep(); return;
+      keys.splice(after + 1, 0, k); this.sel = k; this.v = v; this.app.say(`Keyframe ${after + 2} added`); this.keep(); return;
     }
     const near = keys.find(k => k !== last && Math.abs(k.v - this.v) < 0.06);
-    if (near) { Object.assign(near, now); this.sel = near; this.app.say("There was a keyframe here already. It now has this view."); this.keep(); return; }
+    if (near) { Object.assign(near, now); this.sel = near; this.app.say("The keyframe here now has this view"); this.keep(); return; }
     const gone = last ? Math.abs(now.t - last.t) : 0, v = !last ? 0 : this.v < last.v - 0.06 ? this.v : last.v + (gone > 0.2 ? gone : 2);
     keys.push({ v, move: "smooth", ...now });
     keys.sort((a, b) => a.v - b.v);
     this.v = v; this.sel = null;
-    this.app.say(`Keyframe ${keys.findIndex(k => k.v === v) + 1} at ${v.toFixed(1)} s. Choose another moment or turn the picture, then add the next one.`);
+    this.app.say(`Keyframe ${keys.findIndex(k => k.v === v) + 1} at ${v.toFixed(1)} s`);
     this.keep();
   }
   caption() { const c = { text: "Caption", from: this.v, to: this.v + 3 }; this.data.captions.push(c); this.sel = c; this.pane = ""; this.keep(); this.refresh(); setTimeout(() => this.app.$("f-text").select()); }
@@ -154,22 +159,24 @@ export class Film {
   }
   // A first video: from the front, into 3D, close to the strongest spot in slow motion, then the floor.
   auto() {
-    const { app } = this, best = app.best(), { duration } = app.rec, t = x => clamp(x, 0, duration), keep = app.snapshot();
+    const { app } = this, best = app.best(), duration = app.until(), t = x => clamp(x, app.first(), duration), keep = app.snapshot();
     const shot = (v, at, view, zoom) => { app.seek(t(at)); app.view(view); if (zoom) app.closeUp(); return { ...app.snapshot(), v, move: "smooth" }; };
     this.sel = null; this.data.keys = [shot(0, best - 4, "front"), shot(3, best - 1, "3d"), shot(5.5, best, "3d", true), shot(8, best + 0.5, "3d", true), shot(11, best + 3, "floor"), shot(13, best + 5, "3d")];
     this.data.captions = [{ text: app.bestText(), from: 5, to: 8.4 }];
     app.apply(keep); this.v = 0; this.go(0); this.keep();
-    app.say("A first video is ready. Press play, or click a diamond to change that view.");
+    app.say("A first video is ready");
   }
   // This moment stands still while the view swings from one side to the other and back, so the clip can run round and round.
   swing() {
     const { app } = this, keep = app.snapshot(), was = this.v > 0 ? keep : app.from() ?? keep, t = was.t > 0.05 ? was.t : // at the start of the video: what the person saw before it
        clamp(app.best() ?? 0, 0, app.rec.duration);
     app.apply(was); app.seek(t); app.view("3d");
-    const s = app.snapshot(), at = (v, side) => ({ ...s, look: { ...s.look }, pose: seenFrom(s.pose, side * 0.65), v, move: "smooth" });
+    const s = app.snapshot(), [w, h] = FORMATS[this.data.format], size = app.wall(), look = middle(size.high), aim = side => seenFrom({ look, from: s.pose.from }, side * 0.65);
+    const far = 1.03 * Math.max(...[0, 0.2, 0.4, 0.6, 0.8, 1].map(x => needs(aim(x), w / h, size))) / Math.hypot(...s.pose.from); // the whole scene stays in the picture all the way
+    const at = (v, side) => { const { from } = aim(side); return { ...s, look: { ...s.look }, pose: { look, from: from.map(x => x * far) }, v, move: "smooth" }; };
     this.sel = null; this.data.keys = [at(0, -1), at(4, 1), at(8, -1)]; this.data.captions = []; this.data.show = { ...this.data.show, graph: false };
     app.apply(keep); this.v = 0; this.go(0); this.keep();
-    app.say(`The view swings around ${t.toFixed(1)} s. Press play, or Save video.`);
+    app.say(`The view swings around ${t.toFixed(1)} s`);
   }
   go(v) { this.v = clamp(v, 0, Math.max(this.length, 0.01)); const s = stateAt(this.data.keys, this.v); if (s) this.app.apply(s); this.seen = null; this.app.redraw(); }
   play(on) { this.playing = on && this.data.keys.length > 1; if (this.playing && this.sel) { this.sel = null; this.refresh(); } if (this.playing && this.v >= this.length - 0.05) this.v = 0; this.app.layout(); }
@@ -355,7 +362,7 @@ export class Film {
   async soundTrack() {
     const { app } = this, rate = 48000, kind = { codec: "mp4a.40.2", sampleRate: rate, numberOfChannels: 1, bitrate: 128000 };
     if (!globalThis.AudioEncoder || !(await AudioEncoder.isConfigSupported(kind).catch(() => ({}))).supported) return null;
-    const { x, fs, low, high } = app.band(), d = shiftDown(x, fs, low, high), n = Math.ceil(this.length * rate), out = new Float32Array(n), keys = this.whole ? [{ v: 0, t: 0 }, { v: this.length, t: this.length }] : this.data.keys;
+    const { x, fs, low, high } = app.band(), d = shiftDown(x, fs, low, high), n = Math.ceil(this.length * rate), out = new Float32Array(n), keys = this.whole ? [{ v: 0, t: app.first() }, { v: this.length, t: app.until() }] : this.data.keys;
     let before = momentAt(keys, 0), level = 0;
     for (let i = 0; i < n; i++) {
       const t = momentAt(keys, i / rate), at = t * d.rate, j = Math.floor(at), moving = Math.abs(t - before) > 1e-7;

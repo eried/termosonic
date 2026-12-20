@@ -58,9 +58,10 @@ export class Gram {
   }
 }
 
-// Move a band [low, high] Hz down so that it starts at 300 Hz. Returns samples at fs/4.
+// Move a band [low, high] Hz down so that it starts at 300 Hz. One that can be heard as it is stays where it is. Returns
+// samples at fs/4, or at fs when that is low already.
 export function shiftDown(x, fs, low, high, gain = 0.9) {
-  const step = 4, taps = 161, mid = (taps - 1) / 2, half = (high - low) / 2, centre = (low + high) / 2, target = 300 + half;
+  const step = fs > 100000 ? 4 : 1, taps = 161, mid = (taps - 1) / 2, half = (high - low) / 2, centre = (low + high) / 2, target = high <= 16000 ? centre : 300 + half;
   const h = new Float64Array(taps), n = Math.floor((x.length - taps) / step), out = new Float32Array(Math.max(n, 0));
   for (let i = 0; i < taps; i++) {
     const t = i - mid, a = 2 * half / fs;
