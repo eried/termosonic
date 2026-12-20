@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2d2e2e">
+<title>Termosonic</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+</head>
+<body class="mouse">
+<svg hidden>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.700a1 1 0 0 1 1.500-.9l10 6.300a1 1 0 0 1 0 1.700l-10 6.300A1 1 0 0 1 8 18.300z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M7.500 5h1.800a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H7.500a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM14.700 5h1.800a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-1.800a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><path d="M8 6h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5.500 6.200a1 1 0 0 1 1.500-.9l8 5.800a1 1 0 0 1 0 1.700l-8 5.800a1 1 0 0 1-1.500-.9zM17.500 5.500h1a.8.8 0 0 1 .8.8v11.400a.8.8 0 0 1-.8.8h-1a.8.8 0 0 1-.8-.8V6.300a.8.8 0 0 1 .8-.8z"/></symbol>
+  <symbol id="i-prev" viewBox="0 0 24 24"><path d="M18.500 6.200a1 1 0 0 0-1.500-.9l-8 5.800a1 1 0 0 0 0 1.700l8 5.800a1 1 0 0 0 1.500-.9zM6.500 5.500h-1a.8.8 0 0 0-.8.8v11.400a.8.8 0 0 0 .8.8h1a.8.8 0 0 0 .8-.8V6.300a.8.8 0 0 0-.8-.8z"/></symbol>
+  <symbol id="i-find" viewBox="0 0 24 24"><path d="M4 10.5a6.5 6.5 0 1 0 13 0 6.5 6.5 0 1 0 -13 0zM15.4 15.4 20 20M7.6 10.5a2.9 2.9 0 0 1 2.9-2.9" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-measure" viewBox="0 0 24 24"><path d="M5.500 5.500h13v13h-13zM3.500 5.500h2v-2M20.500 5.500h-2v-2M3.500 18.500h2v2M20.500 18.500h-2v2M12 12h.01" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-show" viewBox="0 0 24 24"><path d="M6.4 7.5a2.6 2.6 0 1 0 5.2 0 2.6 2.6 0 1 0 -5.2 0zM12.9 16.5a2.6 2.6 0 1 0 5.2 0 2.6 2.6 0 1 0 -5.2 0zM3.500 7.500h2.900M11.600 7.500h8.900M3.500 16.500h9.400M18.100 16.500h2.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-colours" viewBox="0 0 24 24"><path d="M12 3.500a8.500 8.500 0 1 0 0 17c1.600 0 2.200-1.100 1.700-2.300-.6-1.500.3-2.700 1.900-2.700h2.200c1.700 0 2.700-1.300 2.700-3C20.500 7.200 16.700 3.500 12 3.500zM7.700 12.500h.01M9.700 8h.01M14.500 8h.01" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-windows" viewBox="0 0 24 24"><path d="M6 9h7a2.5 2.5 0 0 1 2.5 2.5v6a2.5 2.5 0 0 1 -2.5 2.5h-7a2.5 2.5 0 0 1 -2.5 -2.5v-6a2.5 2.5 0 0 1 2.5 -2.5zM8 5.800A2.300 2.300 0 0 1 10.300 3.500h7.900a2.300 2.300 0 0 1 2.300 2.300v6.900a2.300 2.300 0 0 1-2 2.300M6.500 16.500l2.200-2.500 2 1.500 1.800-2.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1 -3 3h-11a3 3 0 0 1 -3 -3v-9a3 3 0 0 1 3 -3zM8 4.500v15M16 4.500v15M3.500 12H8M16 12h4.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-keyframe" viewBox="0 0 24 24"><path d="M10.900 4.100a1.500 1.500 0 0 1 2.200 0l6.800 6.800a1.500 1.500 0 0 1 0 2.200l-6.800 6.800a1.500 1.500 0 0 1-2.200 0l-6.800-6.800a1.500 1.500 0 0 1 0-2.200zM12 9v6M9 12h6" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-caption" viewBox="0 0 24 24"><path d="M6.500 4.500h11a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-5L7.500 20.500v-4h-1a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3zM8 9h8M8 12.300h4.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-save" viewBox="0 0 24 24"><path d="M4 6.500A2.500 2.500 0 0 1 6.500 4H15l5 5v8.500a2.500 2.500 0 0 1-2.500 2.500h-11A2.500 2.500 0 0 1 4 17.500zM8 4v4.500h6M8 20v-5.500h8V20" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-ear" viewBox="0 0 24 24"><path d="M3.500 10v4a.8.8 0 0 0 .8.8h3l4 3.400a.6.6 0 0 0 1-.5V6.300a.6.6 0 0 0-1-.5l-4 3.400h-3a.8.8 0 0 0-.8.8zM15.700 9a4.200 4.200 0 0 1 0 6M18.300 6.300a8 8 0 0 1 0 11.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M5 10v4M8.500 7v10M12 4v16M15.500 7v10M19 10v4" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-heat" viewBox="0 0 24 24"><path d="M12.500 3c.5 3.500 5.500 5.500 5.500 11a6 6 0 0 1-12 0c0-2.600 1.500-4 2.300-5.700 1 .6 1.600 1.400 1.800 2.400C12 9 12.800 6 12.500 3zM12 17.800a2.400 2.400 0 0 0 2.300-2.800" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-both" viewBox="0 0 24 24"><path d="M3.2 12a5.8 5.8 0 1 0 11.6 0 5.8 5.8 0 1 0 -11.6 0zM12.500 7a5.800 5.800 0 1 1 0 10" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-graph" viewBox="0 0 24 24"><path d="M7.500 16.500v-2.700l3.200-4 3.300 2.400 5.500-5.700v10zM3.500 4v14a2.500 2.500 0 0 0 2.500 2.500h14.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3h0a3.5 3.5 0 0 1 3.5 3.5v11a3.5 3.5 0 0 1 -3.5 3.5h0a3.5 3.5 0 0 1 -3.5 -3.5v-11a3.5 3.5 0 0 1 3.5 -3.5zM12.500 8h3M12.500 12h3M12.500 16h3" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-values" viewBox="0 0 24 24"><path d="M4 6a2 2 0 0 1 2-2h5.500a2 2 0 0 1 1.400.6l7 7a2 2 0 0 1 0 2.800l-5.500 5.500a2 2 0 0 1-2.800 0l-7-7A2 2 0 0 1 4 11.500zM8.300 8.300h.01" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 17 0 8.5 8.5 0 1 0 -17 0zM12 7.300V12l3 2" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M6 7h1.800l1.500-2.300h5.400L16.200 7H18a2.500 2.500 0 0 1 2.500 2.500V17a2.500 2.500 0 0 1-2.500 2.500H6A2.500 2.500 0 0 1 3.500 17V9.500A2.500 2.500 0 0 1 6 7zM8.8 13a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0 -6.4 0z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-floor" viewBox="0 0 24 24"><path d="M6.500 7h11l3.500 10.500H3zM12 7v10.500M4.800 12h14.400" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-picture" viewBox="0 0 24 24"><path d="M7 5h10a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-10a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3zM4 15l4.500-4 4 3.500 3-2.500L20 15.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-point" viewBox="0 0 24 24"><path d="M8.5 12a3.5 3.5 0 1 0 7 0 3.5 3.5 0 1 0 -7 0zM12 3v3M12 18v3M3 12h3M18 12h3" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-line" viewBox="0 0 24 24"><path d="M3.2 18.5a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0 -4.6 0zM16.2 5.5a2.3 2.3 0 1 0 4.6 0 2.3 2.3 0 1 0 -4.6 0zM7.200 16.800 16.800 7.200" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M6.5 6h11a2.5 2.5 0 0 1 2.5 2.5v7a2.5 2.5 0 0 1 -2.5 2.5h-11a2.5 2.5 0 0 1 -2.5 -2.5v-7a2.5 2.5 0 0 1 2.5 -2.5z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-ellipse" viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-alarm" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l1.300 1.700a.5.5 0 0 1-.4.8H5.100a.5.5 0 0 1-.4-.8zM10.200 21.300h3.600" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-first" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 17 0 8.5 8.5 0 1 0 -17 0zM10.300 9.200 12.300 8v8" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><path d="M8 10.5h8a3 3 0 0 1 3 3v4a3 3 0 0 1 -3 3h-8a3 3 0 0 1 -3 -3v-4a3 3 0 0 1 3 -3zM8 10.500V8a4 4 0 0 1 8 0v2.500M12 14.500v2" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-better" viewBox="0 0 24 24"><path d="M12 4l8 15.500H4zM12 4v15.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-compare" viewBox="0 0 24 24"><path d="M6.5 5h11a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-11a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3zM12 2.500v19M6.500 12h2.500M15 12h2.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><path d="M6.500 4h11A2.500 2.500 0 0 1 20 6.500V14l-6 6H6.500A2.500 2.500 0 0 1 4 17.500v-11A2.500 2.500 0 0 1 6.500 4zM14 20v-3.500a2.500 2.500 0 0 1 2.500-2.500H20M8 9h8M8 12.500h3" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-report" viewBox="0 0 24 24"><path d="M7.500 3H14l5 5v10.500a2.500 2.500 0 0 1-2.500 2.500h-9A2.500 2.500 0 0 1 5 18.500v-13A2.500 2.500 0 0 1 7.500 3zM8.800 16.500v-2M12 16.500v-5M15.200 16.500V13" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-table" viewBox="0 0 24 24"><path d="M6.5 4.5h11a3 3 0 0 1 3 3v9a3 3 0 0 1 -3 3h-11a3 3 0 0 1 -3 -3v-9a3 3 0 0 1 3 -3zM3.500 9.500h17M9.500 9.500v10M3.500 14.500h17" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10H9" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4.500 7h15M4.500 12h15M4.500 17h9" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3.500 7.500A2.500 2.500 0 0 1 6 5h3.500l2 2.500H18a2.500 2.500 0 0 1 2.500 2.500v6.500A2.500 2.500 0 0 1 18 19H6a2.500 2.500 0 0 1-2.500-2.500z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M6 7.500h12l-.8 11a2 2 0 0 1-2 1.900H8.800a2 2 0 0 1-2-1.900zM4 7.500h16M9.500 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2M10 11.500v5M14 11.500v5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-loud" viewBox="0 0 24 24"><path d="M4.500 10v4a.8.8 0 0 0 .8.8h3l4 3.400a.6.6 0 0 0 1-.5V6.300a.6.6 0 0 0-1-.5l-4 3.400h-3a.8.8 0 0 0-.8.8zM17 9.500a3.800 3.800 0 0 1 0 5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-loudest" viewBox="0 0 24 24"><path d="M2.500 10v4a.8.8 0 0 0 .8.8h3l4 3.400a.6.6 0 0 0 1-.5V6.300a.6.6 0 0 0-1-.5l-4 3.400h-3a.8.8 0 0 0-.8.8zM14 9.800a3.400 3.400 0 0 1 0 4.400M16.700 7.500a6.700 6.700 0 0 1 0 9M19.400 5.200a10.300 10.300 0 0 1 0 13.600" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-hottest" viewBox="0 0 24 24"><path d="M9.500 13.700V6a2.500 2.500 0 0 1 5 0v7.700a4.500 4.500 0 1 1-5 0zM17.500 5h2.500M17.500 8.500h2.500M12 7v10.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-coldest" viewBox="0 0 24 24"><path d="M9.500 13.700V6a2.500 2.500 0 0 1 5 0v7.700a4.500 4.500 0 1 1-5 0zM17.500 12h2.500M12 14.500v3" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-fit" viewBox="0 0 24 24"><path d="M5 4h14M5 20h14M12 7.500v9M9 10l3-3 3 3M9 14l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-whole" viewBox="0 0 24 24"><path d="M4 9V6.500A2.500 2.500 0 0 1 6.500 4H9M20 9V6.500A2.500 2.500 0 0 0 17.500 4H15M4 15v2.500A2.500 2.500 0 0 0 6.500 20H9M20 15v2.500a2.500 2.500 0 0 1-2.500 2.500H15" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="M5 19 14.500 9.500M17 3.500v4M15 5.500h4M19.500 11v3M18 12.500h3M9.500 4v3M8 5.500h3" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="M16 5l4 4-4 4M20 9H10a5 5 0 0 0 0 10h5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5.500v13M5.500 12h13" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5.500 12h13" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cube" viewBox="0 0 24 24"><path d="M12 3.500l7.500 4.200v8.600L12 20.500l-7.500-4.200V7.700zM4.500 7.700 12 12l7.500-4.300M12 12v8.500" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M3 12c2.500-4.300 5.500-6.500 9-6.500s6.500 2.200 9 6.500c-2.500 4.300-5.500 6.500-9 6.500S5.500 16.300 3 12zM9.400 12a2.600 2.600 0 1 0 5.200 0 2.600 2.600 0 1 0-5.200 0z" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-style" viewBox="0 0 24 24"><path d="M6.600 7.500a2.400 2.400 0 1 0 4.800 0 2.400 2.400 0 1 0-4.800 0zM12.600 16.500a2.400 2.400 0 1 0 4.800 0 2.400 2.400 0 1 0-4.800 0zM3.500 7.500h3.100M11.400 7.500h9.100M3.500 16.500h9.100M17.400 16.500h3.100" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-keys" viewBox="0 0 24 24"><path d="M5.500 6.500h13a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 10h.01M10.300 10h.01M13.700 10h.01M17 10h.01M8 14h8" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-turn" viewBox="0 0 24 24"><path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4.500V9H15" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-box3" viewBox="0 0 24 24"><path d="M12 3.500l7.500 4v9l-7.500 4-7.500-4v-9zM4.500 7.500l7.500 4 7.500-4M12 11.500v9M8 5.700l7.500 4" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-smooth" viewBox="0 0 24 24"><path d="M4 18.500c9 0 7-13 16-13" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-even" viewBox="0 0 24 24"><path d="M4 18.500l16-13" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M4 18.500h8v-13h8" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+
+<div id="view">
+  <canvas id="stage" aria-label="3D view. Drag to rotate, pinch or scroll to zoom, tap to measure a point, double tap to go closer."></canvas>
+  <canvas id="over" aria-hidden="true"></canvas>
+</div>
+
+<header>
+  <div class="start">
+    <button id="open" class="title" aria-haspopup="dialog" title="Open and save"><span id="mark"></span><strong id="word"></strong><span id="name">Open</span><svg aria-hidden="true"><use href="#i-down"/></svg></button>
+    <span id="steps" hidden><button id="undo" class="round" aria-label="Undo" title="Undo (Ctrl+Z)" disabled><svg aria-hidden="true"><use href="#i-undo"/></svg></button><button id="redo" class="round" aria-label="Redo" title="Redo (Ctrl+Y)" disabled><svg aria-hidden="true"><use href="#i-redo"/></svg></button></span>
+    <span id="rec" hidden><i></i><span></span></span>
+    <span id="alert" role="alert" hidden></span>
+  </div>
+  <div class="mid">
+    <div id="focus" class="views" role="group" aria-label="What is seen" hidden><i id="tile" hidden></i><button data-focus="sound" title="Only sound (X). Drag to go smoothly from one to the other"><svg aria-hidden="true"><use href="#i-sound"/></svg><span>Sound</span></button><button data-focus="mix" title="Both in full (Y). Drag to go smoothly from one to the other"><svg aria-hidden="true"><use href="#i-both"/></svg><span>Mix</span></button><button data-focus="heat" title="Only heat (X). Drag to go smoothly from one to the other"><svg aria-hidden="true"><use href="#i-heat"/></svg><span>Heat</span></button></div>
+    <div id="angle" class="views" role="group" aria-label="View"><button data-view="front" title="Straight from the front (1)">Front</button><button data-view="3d" title="Turn it freely (2)">3D</button></div>
+  </div>
+  <div class="end">
+    <div id="mode-of" class="views" role="group" aria-label="What you do" hidden><button data-film="" title="Look and measure"><svg aria-hidden="true"><use href="#i-cube"/></svg><span>Explore</span></button><button data-film="1" title="Make a video (V)"><svg aria-hidden="true"><use href="#i-film"/></svg><span>Video</span></button></div>
+  </div>
+</header>
+
+<nav id="rail" aria-label="Tools" hidden>
+  <button id="r-find" aria-expanded="false" title="What stands out (I)"><i><svg aria-hidden="true"><use href="#i-find"/></svg></i><span>Analyse</span></button>
+  <button id="r-measure" aria-expanded="false" title="Points, lines, boxes, circles and the alarm"><i><svg aria-hidden="true"><use href="#i-measure"/></svg></i><span>Measure</span></button>
+  <button id="r-show" aria-expanded="false" title="What is seen (G)"><i><svg aria-hidden="true"><use href="#i-show"/></svg></i><span>Layers</span></button>
+  <button id="r-colours" aria-expanded="false" title="Colours and their range"><i><svg aria-hidden="true"><use href="#i-colours"/></svg></i><span>Colours</span></button>
+  <button id="r-graphs" aria-expanded="false" title="Graphs and tables"><i><svg aria-hidden="true"><use href="#i-windows"/></svg></i><span>Graphs</span></button>
+  <button id="r-notes" aria-expanded="false" title="Notes on the time line (N)"><i><svg aria-hidden="true"><use href="#i-note"/></svg></i><span>Notes</span></button>
+  <span class="gap"></span>
+  <button id="looks-open" class="foot" title="Colours, corners and letters of the program"><i><svg aria-hidden="true"><use href="#i-style"/></svg></i><span>Style</span></button>
+  <button id="keys-open" class="foot" title="What the keyboard can do (?)"><i><svg aria-hidden="true"><use href="#i-keys"/></svg></i><span>Keys</span></button>
+</nav>
+
+<aside id="p-find" class="pop" aria-label="Analyse" hidden>
+  <div class="head"><h3>Analyse</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div id="find-what">
+    <div class="views styles"><button data-find="all">All places</button><button data-find="both">Loud and warm</button></div>
+    <div class="kinds"><div><h4>Sound</h4><button data-find="loud" class="chip">Loudest</button><button data-find="long" class="chip">Longest</button><button data-find="beat" class="chip">Repeating</button></div>
+    <div><h4>Heat</h4><button data-find="hot" class="chip">Hottest</button><button data-find="cold" class="chip">Coldest</button><button data-find="first" class="chip">Warmed first</button><button data-find="rise" class="chip">Warmed fastest</button><button data-find="fall" class="chip">Cooled fastest</button></div></div>
+    <p id="find-from"><span>Changes after <b id="find-since">0.0 s</b></span><button id="find-now" class="chip">From now</button></p>
+  </div>
+  <div id="found"></div>
+  <p class="note">Places to look at, not a diagnosis. Shiny metal can look colder than it is. Heat and sound only line up at the distance they were aligned for.</p>
+</aside>
+<aside id="p-measure" class="pop" aria-label="Measure" hidden>
+  <div class="head"><h3>Measure</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div class="four tools"><button data-tool="point" aria-pressed="false" class="chip" title="Point (P)"><svg aria-hidden="true"><use href="#i-point"/></svg>Point</button><button data-tool="line" aria-pressed="false" class="chip" title="Line (L)"><svg aria-hidden="true"><use href="#i-line"/></svg>Line</button><button data-tool="box" aria-pressed="false" class="chip" title="Box (B)"><svg aria-hidden="true"><use href="#i-box"/></svg>Box</button><button data-tool="ellipse" aria-pressed="false" class="chip" title="Circle (O)"><svg aria-hidden="true"><use href="#i-ellipse"/></svg>Circle</button></div>
+  <p class="note">Pick one, then draw on the picture. It measures heat and sound at the same place. <span id="m-zero"></span></p>
+  <div id="shapes"></div>
+  <h3>Alarm</h3>
+  <div id="a-heat">
+    <label class="check"><input id="a-hi" type="checkbox"><span>Hotter than</span><input id="v-hi" type="number" step="0.5" aria-label="Hotter than, °C"><i>°C</i></label>
+    <label class="check"><input id="a-lo" type="checkbox"><span>Colder than</span><input id="v-lo" type="number" step="0.5" aria-label="Colder than, °C"><i>°C</i></label>
+    <label class="line"><span>Where</span><select id="a-where"></select></label>
+  </div>
+  <label class="check" id="a-sound"><input id="a-clear" type="checkbox"><span title="The loudest place, against all the others">Louder by</span><input id="v-clear" type="number" step="1" aria-label="Louder than the rest by, dB"><i>dB</i></label>
+  <label class="check"><input id="a-beep" type="checkbox"><span>Beep</span></label>
+</aside>
+<aside id="p-show" class="pop" aria-label="Layers" hidden>
+  <div class="head"><h3>Layers</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <div id="layers">
+    <div class="layer" id="row-picture"><button id="eye-picture" class="eye" aria-pressed="true" aria-label="Show camera"><svg aria-hidden="true"><use href="#i-eye"/></svg></button><label for="fade-picture">Camera</label><input id="fade-picture" type="range" min="5" max="100"><kbd>4</kbd></div>
+    <div class="layer" id="row-floor"><button id="eye-floor" class="eye" aria-pressed="true" aria-label="Show floor"><svg aria-hidden="true"><use href="#i-eye"/></svg></button><label for="fade-floor">Floor</label><input id="fade-floor" type="range" min="5" max="100"><kbd>5</kbd></div>
+  </div>
+  <label class="check" title="Pitch across, time down, like a map"><input id="above" type="checkbox"><span>Floor from above</span><kbd>3</kbd></label>
+  <div id="show-sound">
+    <h3>Sound <em id="why-sound"></em></h3>
+    <label class="line"><span>Sources</span><select id="mode"><option value="1">Loudest only</option><option value="4" selected>Several</option><option value="0">No marks</option></select></label>
+    <label class="line"><span>Average</span><select id="average"><option value="1">Off</option><option value="5" selected>0.2 s</option><option value="25">1 s</option><option value="hold">Highest so far</option></select></label>
+    <label class="line" title="Hides the sound picture while no place is clearly louder than the rest"><span>Hide unclear</span><input id="quiet" type="range" min="0" max="20" value="8"><output></output></label>
+  </div>
+  <div id="show-heat">
+    <h3>Only show heat <em id="why-heat"></em></h3>
+    <div class="four"><button id="g-all" class="chip">All</button><button id="g-hot" class="chip">Hottest</button><button id="g-cold" class="chip">Coldest</button><button id="g-skin" class="chip" title="29 to 38 °C">Body</button></div>
+    <label class="check"><input id="g-lo" type="checkbox"><span>Over</span><input id="h-lo" type="number" step="0.5" aria-label="Only over, °C"><i>°C</i></label>
+    <label class="check"><input id="g-hi" type="checkbox"><span>Under</span><input id="h-hi" type="number" step="0.5" aria-label="Only under, °C"><i>°C</i></label>
+    <label class="check"><input id="g-moved" type="checkbox"><span>What differs from usual</span></label>
+    <label class="check"><input id="g-inside" type="checkbox"><span>Inside my boxes and circles</span></label>
+  </div>
+  <h3>Picture</h3>
+  <div class="two left"><button id="align-2" class="chip" title="Put heat exactly on the camera picture"><svg aria-hidden="true"><use href="#i-both"/></svg>Align</button><button id="r-better" class="chip" aria-pressed="false" title="Less noise, sharper edges (U)"><svg aria-hidden="true"><use href="#i-better"/></svg><span>Sharpen</span></button><button id="r-compare" class="chip" aria-pressed="false" title="Show only what changes from this moment on (C)"><svg aria-hidden="true"><use href="#i-compare"/></svg>Compare</button><button id="turn" class="chip"><svg aria-hidden="true"><use href="#i-turn"/></svg>Turn 90°</button></div>
+  <label class="line" title="Marks and graphs still measure this moment"><span>Heat shown</span><select id="trail"><option value="">This moment</option><option value="max">Highest so far</option><option value="min">Lowest so far</option></select></label>
+  <label class="line" title="Before and after: only what differs from another recording of the same place"><span>Compare with</span><select id="r-before"></select></label>
+  <details><summary>More</summary>
+    <h4>Heat as</h4>
+    <div id="styles" class="views styles" role="group" aria-label="Look of heat"><button data-style="0">Solid</button><button data-style="1">Flat</button><button data-style="2">Lines</button><button data-style="3">Dots</button><button data-style="4">Glass</button></div>
+    <label class="check"><input id="g-cut" type="checkbox"><span>Cut off steep edges</span></label>
+    <label class="line"><span>Height</span><input id="height" type="range" min="0" max="300" value="100"></label>
+    <label class="line"><span>Layers apart</span><input id="spread" type="range" min="0" max="150" value="0"></label>
+  </details>
+</aside>
+<aside id="p-colours" class="pop" aria-label="Colours" hidden>
+  <div class="head"><h3>Colours</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p class="line"><span id="c-what">Heat</span><strong id="c-name"></strong></p>
+  <div id="swatches"></div>
+  <div id="c-own" class="row"></div>
+  <label class="check" id="c-turn"><input id="c-back" type="checkbox"><span>Reversed</span></label>
+  <div id="c-two">
+    <label class="check"><input id="c-dual" type="checkbox"><span>Two palettes, one above a line</span></label>
+    <div id="c-part" class="views styles"><button data-part="main">Below the line</button><button data-part="second">Above the line</button></div>
+  </div>
+  <div id="c-mix">
+    <h3>Sound and heat together</h3>
+    <label class="line"><span>Shown as</span><select id="m-how"></select></label>
+    <input id="m-own" aria-label="Own formula with h and s" maxlength="80" spellcheck="false">
+    <p id="m-text" class="note"></p>
+  </div>
+  <h3>Range</h3>
+  <label class="check"><input id="k-on" type="checkbox"><span>Same in every recording</span><kbd>T</kbd></label>
+  <div id="k-set"><p class="line"><span>From</span><input id="k-lo" type="number" step="0.5" aria-label="Lowest, °C"><span>to</span><input id="k-hi" type="number" step="0.5" aria-label="Highest, °C"><i>°C</i></p><button id="k-fit" class="chip full">Take the range of this recording</button></div>
+  <div id="c-flat">
+    <h3>Steps</h3>
+    <label class="line"><span>Flat steps</span><input id="c-steps" type="range" min="0" max="16" step="1"></label>
+    <label class="line"><span>Cold to hot</span><input id="c-bend" type="range" min="-100" max="100" aria-label="More colour for cold or for hot"></label>
+  </div>
+</aside>
+<aside id="p-graphs" class="pop" aria-label="Graphs" hidden>
+  <div class="head"><h3>Graphs</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <p class="note">Each one opens as a window that you can move.</p>
+  <div id="w-list"></div><div id="w-more"></div>
+</aside>
+<aside id="p-notes" class="pop" aria-label="Notes" hidden>
+  <div class="head"><h3>Notes</h3><button class="round" data-shut aria-label="Close" title="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+  <form id="note"><input id="text" placeholder="Write a note" aria-label="Note at this moment" maxlength="200"><button class="chip main">Add</button></form>
+  <p class="note">It is put at the moment you see now, <b id="note-at">0.00 s</b>.</p>
+  <div id="notes"></div>
+</aside>
+
+<div id="align-bar" class="strip" role="group" aria-label="Align heat with the camera picture" hidden>
+  <button id="al-auto" class="chip">Automatic</button>
+  <div class="views styles" role="group" aria-label="A corner does this"><button data-corner="size">Resize</button><button data-corner="pull">Distort</button></div>
+  <label>See through <input id="al-fade" type="range" min="10" max="100"></label>
+  <button id="al-lines" class="chip" aria-pressed="false">Lines</button>
+  <button id="al-flat" class="chip">No distortion</button>
+  <span class="gap"></span><button id="cancel" class="chip">Cancel</button><button id="done" class="chip main">OK</button>
+  <p id="al-text"></p>
+</div>
+<div id="bar" hidden><i id="s-dot"></i><input id="s-name" aria-label="Name" maxlength="30"><select id="s-show" aria-label="Value to show"><option value="max">Max</option><option value="avg">Average</option><option value="min">Min</option></select>
+  <button id="s-follow" class="chip" title="Moves with what is hot or loud in it">Follow</button><button id="s-zoom" class="chip">Go closer</button><button id="s-del" class="chip">Delete</button></div>
+<div id="zoom" role="group" aria-label="Zoom" hidden><button id="z-in" aria-label="Nearer" title="Nearer (scroll, pinch or +)"><svg aria-hidden="true"><use href="#i-plus"/></svg></button><button id="z-out" aria-label="Farther" title="Farther (scroll, pinch or -)"><svg aria-hidden="true"><use href="#i-minus"/></svg></button><button id="z-all" aria-label="Whole picture" title="Whole picture"><svg aria-hidden="true"><use href="#i-whole"/></svg></button></div>
+
+<canvas id="freq" class="side left" tabindex="0" aria-label="Spectrum now. Drag to choose a band."></canvas>
+<canvas id="mixmap" aria-label="How warm and how loud every place is now, over the colours of the mix" hidden></canvas>
+<canvas id="scale" class="side right" tabindex="0" aria-label="Colour scale. Drag to change its range."></canvas>
+<div id="under" hidden>
+  <label id="zero"><select id="ref" aria-label="What 0 dB means"><option value="now">0 dB: loudest now</option><option value="all">0 dB: loudest of all</option></select></label>
+  <p id="trust" title="From the camera's own hot and cold readings. Not checked against a reference. The datasheet says ±2 °C or ±2 %.">Estimate, ±2 °C or ±2 %</p>
+  <button id="lock" aria-pressed="false" title="Same colours for the same value, always (T)"><svg aria-hidden="true"><use href="#i-lock"/></svg><span id="lock-text"></span></button>
+</div>
+
+<aside id="film-side" aria-label="Video" hidden>
+  <div id="f-edit">
+    <div id="f-none"><div class="head"><h3>Your video</h3></div>
+      <p class="note">Turn the picture, choose a moment and add a keyframe. Do it again. The video glides from one to the next.</p>
+      <button id="f-auto" class="chip full"><svg aria-hidden="true"><use href="#i-wand"/></svg>Suggest a video</button>
+      <button id="f-swing" class="chip full" title="This moment stands still, the view swings around it. It can run round and round."><svg aria-hidden="true"><use href="#i-turn"/></svg>Swing around this moment</button>
+      <p class="note had">It replaces this video. Undo brings it back.</p></div>
+    <div id="f-key"><div class="head"><i class="diamond"></i><h3 id="f-name">Keyframe</h3><button id="f-del" class="round" aria-label="Delete this keyframe" title="Delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+      <p class="note">It keeps the view, the layers and the moment you set now.</p>
+      <label class="line"><span>Recording at</span><input id="f-t" type="number" step="0.1" min="0"><i>s</i></label>
+      <label class="line"><span>Video at</span><input id="f-v" type="number" step="0.1" min="0"><i>s</i></label>
+      <label class="line"><span>Speed to here</span><input id="f-speed" type="number" step="0.1" min="0.05"><i>x</i></label>
+      <h4>The view moves here</h4>
+      <div class="views styles big3" role="group" aria-label="How the view gets here"><button id="f-smooth" data-move="smooth"><svg aria-hidden="true"><use href="#i-smooth"/></svg>Smooth</button><button id="f-even" data-move="even"><svg aria-hidden="true"><use href="#i-even"/></svg>Even</button><button id="f-cut" data-move="cut"><svg aria-hidden="true"><use href="#i-jump"/></svg>Jump</button></div></div>
+    <div id="f-words"><div class="head"><h3>Caption</h3><button id="f-del-2" class="round" aria-label="Delete this caption" title="Delete"><svg aria-hidden="true"><use href="#i-trash"/></svg></button></div>
+      <input id="f-text" aria-label="Caption text" maxlength="90">
+      <label class="line"><span>From</span><input id="f-from" type="number" step="0.1" min="0"><i>s</i></label>
+      <label class="line"><span>To</span><input id="f-to" type="number" step="0.1" min="0"><i>s</i></label></div>
+    <div id="f-set"><h3>Shown in the video</h3>
+      <div class="two"><label class="check"><input type="checkbox" data-show="graph"><span>Graph</span></label><label class="check"><input type="checkbox" data-show="scale"><span>Scale</span></label><label class="check"><input type="checkbox" data-show="values"><span>Values</span></label><label class="check"><input type="checkbox" data-show="clock"><span>Clock</span></label></div>
+      <h3>Shape</h3>
+      <div class="views styles big3" role="group" aria-label="Shape of the video"><button id="f-16-9" data-format="16:9" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.0" y="6.375" width="20" height="11.25" rx="1.500" fill="none" stroke="currentColor" stroke-width="1.500"/></svg>16:9</button><button id="f-9-16" data-format="9:16" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6.375" y="2.0" width="11.25" height="20" rx="1.500" fill="none" stroke="currentColor" stroke-width="1.500"/></svg>9:16</button><button id="f-1-1" data-format="1:1" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4.0" y="4.0" width="16" height="16" rx="1.500" fill="none" stroke="currentColor" stroke-width="1.500"/></svg>1:1</button><button id="f-4-3" data-format="4:3" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4.875" width="19" height="14.25" rx="1.500" fill="none" stroke="currentColor" stroke-width="1.500"/></svg>4:3</button></div></div>
+    <button id="f-save" class="chip main full"><svg aria-hidden="true"><use href="#i-save"/></svg>Save video</button>
+  </div>
+  <div id="export" hidden>
+    <div class="head"><button id="f-back" class="round" aria-label="Back" title="Back"><svg aria-hidden="true"><use href="#i-back"/></svg></button><h3>Save video</h3></div>
+    <div id="x-set">
+      <div class="views styles" role="group" aria-label="What to save"><button data-what="keys">My video</button><button data-what="all">Whole recording</button></div>
+      <h3>One file for each</h3>
+      <div id="x-parts"></div>
+      <details><summary>More</summary><div id="x-others"></div></details>
+      <h3>Quality</h3>
+      <label class="line"><span>Size</span><select id="x-size"><option value="720">720p</option><option value="1080" selected>1080p</option><option value="1440">1440p</option><option value="2160">4K</option></select></label>
+      <label class="line"><span>Per second</span><select id="x-fps"><option value="30">30 pictures</option><option value="60">60 pictures</option></select></label>
+      <label class="check"><input id="x-hear" type="checkbox" checked><span>With sound, made audible</span></label>
+      <label class="check"><input id="x-match" type="checkbox"><span>Heat as the camera sees it</span></label>
+    </div>
+    <div id="x-foot"><progress id="x-bar" max="1" value="0" hidden></progress>
+    <p id="x-state" class="note" role="status"></p>
+    <button id="x-start" class="chip main full"><svg aria-hidden="true"><use href="#i-save"/></svg><span>Save 1 file</span></button><button id="x-stop" class="chip full" hidden>Stop</button></div>
+  </div>
+</aside>
+
+<footer>
+  <div id="transport">
+    <div class="start"><span id="clock"></span><span id="film-add" hidden><button id="f-add" class="chip" title="Add keyframe (K)"><svg aria-hidden="true"><use href="#i-keyframe"/></svg><span>Add keyframe</span></button><button id="f-cap" class="chip"><svg aria-hidden="true"><use href="#i-caption"/></svg><span>Add caption</span></button></span></div>
+    <div class="mid"><button id="before" class="round" aria-label="Previous moment" title="Previous label (J)"><svg><use href="#i-prev"/></svg></button><button id="play" class="round big" aria-label="Play"><svg><use href="#i-play"/></svg></button><button id="after" class="round" aria-label="Next moment" title="Next label (K)"><svg><use href="#i-next"/></svg></button></div>
+    <div class="end"><span id="hear"><button id="listen" class="chip" title="Listen to the chosen band (M)" aria-pressed="false"><svg aria-hidden="true"><use href="#i-ear"/></svg><span>Listen</span></button><select id="which" aria-label="Listen to"><option value="aimed">Aimed</option><option value="mic">One mic</option></select></span>
+      <select id="speed" aria-label="Playback speed"><option value="0.1">0.1x</option><option value="0.25">0.25x</option><option value="0.5">0.5x</option><option value="1" selected>1x</option><option value="2">2x</option><option value="4">4x</option></select><button id="f-more" class="chip">Settings</button></div>
+  </div>
+  <canvas id="film" tabindex="0" aria-label="Video. Drag to move, drag a keyframe or caption to change it." hidden></canvas>
+  <div id="moments" role="group" aria-label="Moments"></div>
+  <canvas id="time" tabindex="0" aria-label="Time line. Drag to move."></canvas>
+</footer>
+
+<dialog id="library" aria-label="Open and save">
+  <section>
+    <div class="head"><label class="chip main"><svg aria-hidden="true"><use href="#i-folder"/></svg>Open files<input id="files" type="file" multiple hidden></label><button id="record" class="chip rec" title="Records what the connected devices see, up to a minute" hidden>New recording</button><span class="gap"></span><button class="round" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+    <h3>Recordings</h3>
+    <div id="cards"></div>
+    <p class="note">What you draw, write and set is kept with each recording. You do not need to save it.</p>
+  </section>
+  <section id="saves">
+    <h3 id="saves-of">Save</h3>
+    <p id="status" class="note" role="status"></p>
+    <button id="photo" class="save"><svg aria-hidden="true"><use href="#i-camera"/></svg><span><strong>Picture</strong><small>What you see now, as PNG</small></span></button>
+    <button id="report" class="save"><svg aria-hidden="true"><use href="#i-report"/></svg><span><strong>Report</strong><small>Places, values and graphs, to print</small></span></button>
+    <button id="csv" class="save"><svg aria-hidden="true"><use href="#i-table"/></svg><span><strong>Measurements</strong><small>Values over time, as CSV</small></span></button>
+    <button id="pack" class="save"><svg aria-hidden="true"><use href="#i-box3"/></svg><span><strong>Whole recording</strong><small>One .zip for another PC or a phone</small></span></button>
+    <button id="layer-video" class="save"><svg aria-hidden="true"><use href="#i-film"/></svg><span><strong>Video</strong><small>The whole recording, or one you make</small></span></button>
+    <details><summary>For other programs</summary>
+      <button id="frame" class="chip full">This frame, as CSV</button><button id="mat" class="chip full">All frames, for MATLAB</button><button id="model" class="chip full">Pictures for a 3D model</button></details>
+  </section>
+</dialog>
+<dialog id="keys" aria-label="Keys">
+  <div class="head"><h2>Keys</h2><button class="round" data-close aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+  <h3>Right where you point</h3>
+  <dl><dt><kbd>Right click</kbd> or hold</dt><dd>A menu for that place: picture, spectrum, colour scale, time line, video line and the lock</dd><dt><kbd>Double click</kbd></dt><dd>Picture: go closer. Spectrum: only the strongest tone there. Heat scale: fit the recording. Sound scale: next range. Time line: nearest label. Video line: add a keyframe, or change a caption</dd></dl>
+  <h3>Move</h3>
+  <dl><dt><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd></dt><dd>Slide</dd><dt><kbd>Q</kbd> <kbd>E</kbd></dt><dd>Turn</dd><dt><kbd>R</kbd> <kbd>F</kbd></dt><dd>Tilt</dd><dt><kbd>+</kbd> <kbd>-</kbd></dt><dd>Zoom</dd><dt><kbd>Z</kbd></dt><dd>Go to the selected shape or the strongest spot</dd><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Front, 3D, the floor from above</dd></dl>
+  <h3>Layers</h3>
+  <dl><dt><kbd>X</kbd></dt><dd>Only sound, or only heat</dd><dt><kbd>Y</kbd></dt><dd>Mix: both in full</dd><dt><kbd>,</kbd> <kbd>.</kbd></dt><dd>A step towards sound or heat</dd><dt><kbd>4</kbd> <kbd>5</kbd></dt><dd>Camera or floor on or off</dd><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Distance between layers</dd><dt><kbd>;</kbd> <kbd>'</kbd></dt><dd>Height</dd></dl>
+  <h3>Measure</h3>
+  <dl><dt><kbd>P</kbd> <kbd>L</kbd> <kbd>B</kbd> <kbd>O</kbd></dt><dd>Point, line, box, circle</dd><dt><kbd>Shift</kbd></dt><dd>Keep the tool while drawing</dd><dt><kbd>I</kbd></dt><dd>Analyse</dd><dt><kbd>U</kbd></dt><dd>Sharpen heat</dd><dt><kbd>G</kbd></dt><dd>Layers</dd><dt><kbd>T</kbd></dt><dd>Lock the colours</dd><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>On the spectrum or colour scale: move it, with Shift wider or narrower</dd><dt><kbd>C</kbd></dt><dd>Compare with this moment</dd><dt><kbd>Delete</kbd></dt><dd>Delete the selected one</dd><dt><kbd>Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo, with <kbd>Y</kbd> redo</dd><dt><kbd>Shift</kbd></dt><dd>While pulling a corner of a circle: an oval</dd><dt><kbd>Esc</kbd></dt><dd>Let go</dd></dl>
+  <h3>Time</h3>
+  <dl><dt><kbd>Space</kbd></dt><dd>Play or stop</dd><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>One frame, with Shift one second</dd><dt><kbd>H</kbd></dt><dd>Go to the loudest or hottest moment</dd><dt><kbd>J</kbd> <kbd>K</kbd></dt><dd>Previous or next label</dd><dt><kbd>M</kbd></dt><dd>Listen</dd><dt><kbd>N</kbd></dt><dd>Note</dd><dt><kbd>V</kbd></dt><dd>Video or explore</dd><dt><kbd>K</kbd></dt><dd>Add a keyframe (while making a video)</dd></dl>
+</dialog>
+<aside id="looks" aria-label="Style" hidden></aside>
+<div id="panels"></div>
+<div id="tip" hidden></div>
+<div id="toast" role="status" hidden><i></i><span></span><button id="toast-do" class="chip" hidden></button><button id="toast-x" class="round" aria-label="Close"><svg><use href="#i-close"/></svg></button></div>
+<script type="module" src="style.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

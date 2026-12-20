@@ -1,0 +1,226 @@
+package app.termosonic;
+
+import android.content.ContentResolver;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
+
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+import java.io.BufferedInputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+/** The recordings on this phone. Same folders and rules as tools/stetho_web.py: group/raw/name.ending. */
+final class Recordings {
+    interface Progress { void at(long bytes); }
+
+    private static final long THERMAL_FRAME = 176128;
+    private static final String PART = "[\\p{L}\\p{N}_ ()-][\\p{L}\\p{N}_ ().-]*";
+    private static final String ENDING = "(?i).*\\.(raw|bin|json|mkv)";
+    private final File folder;
+
+    Recordings(File folder) {
+        this.folder = folder;
+        clean(folder);
+    }
+
+    /** Deletes what was left: half copied files, and recordings removed the last time. */
+    private static void clean(File f) {
+        File[] inside = f.listFiles();
+        if (inside != null) for (File x : inside) clean(x);
+        else if (f.getName().endsWith(".part") || f.getName().endsWith(".gone")) f.delete();
+    }
+
+    private static File[] list(File f) {
+        File[] inside = f.listFiles();
+        if (inside == null) return new File[0];
+        Arrays.sort(inside);
+        return inside;
+    }
+
+    private Map<String, Map<String, File>> find() {
+        Map<String, Map<String, File>> found = new TreeMap<>();
+        for (File group : list(folder)) for (File p : list(new File(group, "raw"))) {
+            String file = p.getName();
+            int dot = file.lastIndexOf('.');
+            if (dot < 1 || p.length() == 0) continue;
+            Map<String, File> files = found.computeIfAbsent(group.getName() + "/" + file.substring(0, dot), k -> new TreeMap<>());
+            switch (file.substring(dot).toLowerCase(Locale.ROOT)) {
+                case ".bin": files.put("sound", p); break;
+                case ".json": if (!file.endsWith(".stetho.json")) files.put("info", p); break;
+                case ".mkv": files.put("video", p); break;
+                case ".raw": if (p.length() % THERMAL_FRAME == 0) files.put("thermal", p); break;
+                default:
+            }
+        }
+        found.values().removeIf(files -> {
+            if (files.containsKey("sound") && !describesSound(files.get("info"))) files.remove("sound");
+            if (!files.containsKey("sound")) files.remove("video");
+            return !files.containsKey("sound") && !files.containsKey("thermal");
+        });
+        return found;
+    }
+
+    private static boolean describesSound(File info) {
+        try {
+            return info != null && new JSONObject(read(info)).has("sample_rate");
+        } catch (IOException | JSONException e) {
+            return false;
+        }
+    }
+
+    private static String read(File f) throws IOException {
+        return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+    }
+
+    private static File main(Map<String, File> files) {
+        return files.containsKey("sound") ? files.get("sound") : files.get("thermal");
+    }
+
+    synchronized String all() throws JSONException {
+        List<JSONObject> items = new ArrayList<>();
+        SimpleDateFormat date = new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ROOT);
+        for (Map.Entry<String, Map<String, File>> x : find().entrySet()) {
+            File main = main(x.getValue());
+            items.add(new JSONObject().put("name", x.getKey()).put("parts", new JSONArray(x.getValue().keySet()))
+                .put("seconds", main.length() / (x.getValue().containsKey("sound") ? 1680000.0 : THERMAL_FRAME * 25.0))
+                .put("date", date.format(new Date(main.lastModified()))));
+        }
+        items.sort((a, b) -> b.optString("date").compareTo(a.optString("date")));
+        return new JSONArray(items).toString();
+    }
+
+    /** Only listed files can be asked for. */
+    synchronized File part(String name, String part) {
+        Map<String, File> files = find().get(name);
+        return files == null ? null : files.get(part);
+    }
+
+    private File session(String name) {
+        Map<String, File> files = find().get(name);
+        return files == null ? null : new File(main(files).getParentFile(), name.substring(name.indexOf('/') + 1) + ".stetho.json");
+    }
+
+    synchronized String kept(String name) throws IOException {
+        File f = session(name);
+        return f != null && f.exists() ? read(f) : "{}";
+    }
+
+    synchronized void keep(String name, String body) throws IOException, JSONException {
+        File f = session(name);
+        if (f == null) throw new IOException("this recording is not on the phone any more");
+        new JSONObject(body);
+        File part = new File(f.getPath() + ".part");
+        Files.write(part.toPath(), body.getBytes(StandardCharsets.UTF_8));
+        if (!part.renameTo(f)) throw new IOException("the phone did not let it be written");
+    }
+
+    /** Takes a recording off the list, or puts it back. It is deleted at the next start. */
+    synchronized void remove(String name, boolean gone) {
+        int cut = name.indexOf('/');
+        if (cut < 1 || gone && !find().containsKey(name)) return;
+        String stem = name.substring(cut + 1) + ".";
+        for (File f : list(new File(new File(folder, new File(name.substring(0, cut)).getName()), "raw"))) {
+            String file = f.getName(), rest = file.startsWith(stem) ? file.substring(stem.length()) : "";
+            if (gone && rest.matches("(?i)raw|bin|json|mkv|stetho\\.json")) f.renameTo(new File(f.getPath() + ".gone"));
+            if (!gone && rest.matches("(?i)(raw|bin|json|mkv|stetho\\.json)\\.gone")) f.renameTo(new File(f.getPath().substring(0, f.getPath().length() - 5)));
+        }
+    }
+
+    /** One camera picture for the list. */
+    byte[] picture(String name) throws IOException {
+        File video = part(name, "video");
+        if (video == null) return null;
+        byte[] b;
+        try (RandomAccessFile f = new RandomAccessFile(video, "r")) {
+            long from = Math.max(0, f.length() / 2 - 500000);
+            b = new byte[(int) Math.min(1000000, f.length() - from)];
+            f.seek(from);
+            f.readFully(b);
+        }
+        int start = -1;
+        for (int i = 0; i + 2 < b.length; i++) {
+            if ((b[i] & 255) != 255) continue;
+            if (start < 0 && (b[i + 1] & 255) == 0xd8 && (b[i + 2] & 255) == 255) start = i;
+            else if (start >= 0 && (b[i + 1] & 255) == 0xd9) return Arrays.copyOfRange(b, start, i + 2);
+        }
+        return null;
+    }
+
+    /** Copies picked files into the app: whole recordings as .zip, or their single files. Returns the number of files. */
+    /** Returns what was copied, as group/name without the ending. */
+    java.util.Set<String> add(ContentResolver from, List<Uri> picked, Progress progress) throws IOException {
+        java.util.Set<String> got = new java.util.LinkedHashSet<>();
+        long[] bytes = {0};
+        for (Uri uri : picked) {
+            String name = nameOf(from, uri);
+            try (InputStream raw = from.openInputStream(uri)) {
+                if (raw == null) throw new IOException("the phone did not open " + name);
+                BufferedInputStream in = new BufferedInputStream(raw, 1 << 16);
+                in.mark(4);
+                boolean zip = in.read() == 'P' && in.read() == 'K' && in.read() == 3 && in.read() == 4;
+                in.reset();
+                if (!zip) {
+                    if (name.matches(PART) && name.matches(ENDING)) { store(in, "opened", name, 0, bytes, progress); got.add("opened/" + name.replaceFirst("\\.[^.]+$", "")); }
+                    continue;
+                }
+                ZipInputStream all = new ZipInputStream(in);
+                for (ZipEntry e; (e = all.getNextEntry()) != null; ) {
+                    String[] path = e.getName().split("/"); // group/raw/file. Nothing else gets in.
+                    if (path.length != 3 || !path[0].matches(PART) || !path[1].equals("raw") || !path[2].matches(PART) || !path[2].matches(ENDING)) continue;
+                    store(all, path[0], path[2], e.getTime(), bytes, progress);
+                    got.add(path[0] + "/" + path[2].replaceFirst("\\.[^.]+$", ""));
+                }
+            }
+        }
+        return got;
+    }
+
+    private void store(InputStream in, String group, String name, long time, long[] bytes, Progress progress) throws IOException {
+        File raw = new File(new File(folder, group), "raw"), part = new File(raw, name + ".part"), file = new File(raw, name);
+        if (!raw.isDirectory() && !raw.mkdirs()) throw new IOException("the phone did not let a folder be made");
+        try (OutputStream out = new FileOutputStream(part)) {
+            byte[] b = new byte[1 << 18];
+            long told = bytes[0];
+            for (int k; (k = in.read(b)) > 0; ) {
+                out.write(b, 0, k);
+                bytes[0] += k;
+                if (bytes[0] - told > 4000000) { told = bytes[0]; progress.at(told); }
+            }
+        } catch (IOException e) {
+            part.delete();
+            throw e;
+        }
+        synchronized (this) {
+            if (name.endsWith(".stetho.json") && file.exists()) { part.delete(); return; } // what was drawn on this phone stays
+            if (!part.renameTo(file)) throw new IOException("the phone did not let " + name + " be written");
+        }
+        if (time > 0) file.setLastModified(time);
+    }
+
+    private static String nameOf(ContentResolver from, Uri uri) {
+        try (Cursor c = from.query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst() && c.getString(0) != null) return c.getString(0);
+        } catch (RuntimeException e) { /* some apps do not tell */ }
+        return String.valueOf(uri.getLastPathSegment());
+    }
+}

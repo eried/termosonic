@@ -1,0 +1,166 @@
+# Features
+
+One app, in `web/`. The 3D scene is the app; the tools stand at the left with their names: Analyse, Measure, Layers, Colours, Graphs, Notes. Files and saving are behind the name of the recording. Recordings stay on this
+computer. Recorded files are never changed: what you add lies beside them as `NAME.stetho.json`.
+
+Installed program for Windows: see [BUILD.md](BUILD.md). From source: `python tools/stetho_web.py`, then http://localhost:8737.
+
+## Works
+
+Tested on Windows with recordings. Live was tested with both devices before the tools below existed; since then only with
+a recording played back as if live.
+
+| Area | What it does |
+|---|---|
+| Example | Built in, last in the list of recordings. A hissing pipe and a knocking bearing, 12 s. Computed, not measured, and it says so in the picture and in the report |
+| Wall | Camera picture with sound (blue) and heat (warm) as a 3D relief, with lines 3 dB or 1 °C apart |
+| Floor | The last 8 s as a landscape. Sound: level by frequency. Heat: hottest pixel of every column |
+| Views | Drag to turn, pinch or scroll to zoom, double tap to go closer. Front or 3D. "Floor from above" in Layers shows the floor as a map. From the front positions are exact |
+| Sound, Mix, Heat | Tap a word, or drag from one to the other: only sound, both in full, only heat, or anything between. It rests softly at the three words. The nearer side is measured; in the middle that is heat, marks also give the sound, and both time lines show. While both are seen, both colour scales show. While you listen, the sound gets fainter towards heat, down to nothing. With one device only its own word can be chosen. Keys: X, Y, comma and full stop |
+| Moments | Labels on the time line: hottest, coldest, loudest, loud, alarms, notes. Tap one to go there, or step through them. Key H goes close |
+| Analyse | Sound: loudest, longest, repeating. Heat: hottest, coldest, warmed first, warmed fastest, cooled fastest. Or all places, or only those both loud and warm. Says what is doubtful |
+| Measure | Points, lines, boxes and circles. Each measures heat and sound at the same place, with highest, lowest, average. The table also says how much of the time the loudest place was inside each one. Boxes can follow a thing |
+| Alarm | Hotter, colder, or sound above the rest. All are watched at once, whichever layer is in front. Red on the time line, with a beep |
+| Layers | Camera and floor and how strongly they are seen, only a temperature range, only what differs from usual, only inside shapes, sharpen, compare with a moment or with an earlier recording. Highest or lowest so far: every place keeps its value from the start, so at the end the whole recording is one picture. Marks and graphs still measure the moment |
+| Colours | 60 palettes and your own, two palettes at once, steps. Lock: same colours in every recording |
+| Graphs | Over time, the difference of two marks, flat picture, table, along a line, share of each value. Each can be its own window |
+| Video | A mode, at the upper right. Suggest a video, or swing around one moment: a clip that can run round and round. Keyframes for time, view, layers and the way from sound to heat, captions, graph, scale. Saves MP4, also each layer alone, with the sound made audible |
+| Alignment | By hand: move, resize, turn, or pull each corner. Automatic: from something warm that moves. Then OK or Cancel. Holds for one distance only |
+| Record | New recording, behind the name of the recording. Finds the Fotric, the HIKMICRO or both. Up to 60 s on one clock |
+| Report | What stands out with a close picture of each place, measurements, graphs, how far to trust them. Print it or save it as PDF |
+| Save | All in one place, behind the name of the recording. Picture, values over time of heat and sound as CSV, all frames for MATLAB, pictures for a 3D model |
+| Undo, redo | Buttons beside the name, or Ctrl+Z and Ctrl+Y. For shapes, alignment, notes and video |
+
+All keys: press `?`.
+
+## Right where you point
+
+Right click, or press and hold with a finger, opens a ring of icons for that place. The finger can also slide to an icon and
+let go there. Nothing is only in the ring.
+
+| Place | Ring | Double click |
+|---|---|---|
+| Picture | Point, line, box, circle, closer, compare and more. On a shape: closer, alarm only here, delete | Go closer |
+| Spectrum | Around the strongest tone, 2 to 10, 10 to 20, 20 to 50 kHz, all, listen | Only the strongest tone within 5 kHz of that place |
+| Heat scale | Fit to the recording or to this moment, lock, alarm above or below that temperature | Fit the recording |
+| Sound scale | Colours for the loudest 6, 12, 20 or 30 dB, lock | The next of these |
+| Time line | Note, compare, what warmed first from here, save picture | The nearest label |
+| Video line | Add or update a keyframe, caption, delete, empty | Add a keyframe, or change a caption |
+| Lock button | Lock, lock to the range of this recording | |
+
+Checked 2026-12-20 with mouse input in Edge on Windows. Touch is UNVERIFIED.
+
+## One file for a whole recording
+
+Press the name of the recording, then Whole recording: sound, heat, camera and everything you added, as one .zip (30 s is about 107 MB). Open files reads it again, on another PC or in the Android app.
+
+## Style
+
+Style, at the lower left. Eight ready-made looks, and every part of them can be changed: colours, panels, corners, size, lettering, icons for each tool, name and program icon. The app stays visible and changes at once. Undo takes back each step. Own styles can be saved, exported to a file and imported. See `docs/design/LOOK.md`.
+
+The time line shows icons: a speaker for loud, one with more lines for the loudest, a thermometer for hottest and coldest. The
+value shows on hover or after a tap.
+
+## Mix: sound and heat together
+
+At first each keeps its own colours, sound over heat. Colours, "Sound and heat together", can make one picture of them instead.
+`h` is how warm a place is and `s` how loud, each from 0 to 1 between the ends of its own colours. The choices:
+
+| Mix | Formula |
+|---|---|
+| Two colours | warm orange, loud blue, both white |
+| Warm and loud | √(h × s) |
+| Warm or loud | max(h, s) |
+| Average | (h + s) / 2 |
+| Warm, not loud | h × (1 − s) |
+| Loud, not warm | s × (1 − h) |
+| Own formula | Typed, with h, s, numbers, + − * / ^ and min, max, sqrt, abs, pow, exp, log |
+
+The slider in the top row weighs heat against sound. The small map at the right shows every place by how warm and how loud it is. A mix is a
+way to look, not a measurement: °C and dB stay as recorded. It covers only the part that both pictures see.
+
+## Automatic alignment
+
+It compares what is warm with what moves in the camera picture. A corner is pulled only if that also helps on pictures that
+were not used to find it. With made-up pictures of a known tilt the worst corner was off by 0.6 % of the width or less. With
+the one joint recording: 64 % match, no corner pulled. It needs something warm that moves; a still scene is lined up by hand.
+
+## What the app says about doubt
+
+- The HIKMICRO stands still now and then: it repeats one picture, and afterwards the readings jump. Such times are hatched on
+  the time line and marked on the picture.
+- Analyse also says when a sound repeats at a steady rate (4 to 800 times a second). It uses one microphone, so it hears the whole
+  room. Tested with made-up sounds; in 180 s of real recordings it reported two, neither checked.
+- Analyse says when something was heard only briefly, can be an echo, or lies outside the heat picture.
+- Temperatures are estimates, about 2 °C either way. Differences under 2 °C are not called warm or cold.
+- It names places to look at. It never names a cause.
+
+## Heat as a 3D model (Gaussian splat)
+
+Possible later, as an experiment. Save, For other programs, **Pictures for a 3D model** writes up to 200 sharp heat pictures as 16-bit
+PNG and the camera pictures of the same moments. °C = −100 + 0.01 × pixel, in every recording. Checked against the raw data:
+largest difference 0.005 °C.
+
+Sources, opened 2026-12-19:
+
+- Positions should come from the visible camera. [ThermalGaussian](https://arxiv.org/html/2409.07200v1) (240×180 heat camera,
+  48 to 273 views) failed in 6 of 10 scenes with heat alone. [ThermalNeRF](https://arxiv.org/html/2407.15337v1) moves the
+  positions of the visible camera to the heat camera by a measured offset.
+- One scale for all pictures is needed. The
+  [ThermoNeRF guide](https://github.com/Schindler-EPFL-Lab/thermo-nerf/blob/main/thermo_scenes/docs/Collect_new_dataset.md)
+  scales by the lowest and highest temperature of the whole set.
+
+How to record: a still thing with warm edges, no shiny metal, one slow full circle, moving sideways and not only turning.
+
+Missing: lens calibration of both cameras and the distance between them. This needs an attended session. Sound maps (32×24)
+are too coarse for a 3D model; no paper found that does it.
+
+## One fixed scale
+
+With the colours locked, nothing about the scale adjusts itself any more:
+
+- **Heat.** The sensor's raw counts drift: in the first joint recording one wall "fell" by 2 °C in 30 s. The camera corrects
+  this in its own hot and cold readings. Each frame takes that correction (26.45 counts per °C, offset from the calm
+  readings 2 s around it). Before, one average was fitted to each recording and could be 1 °C off. Now the coldest spot
+  agrees with the camera's reading: middle error 0.05 °C, 95 % under 0.21 °C, two recordings. This is agreement with the
+  camera, not with a reference.
+- **Sound.** 0 dB and the range below it are the same for all recordings. "Hide unclear" in Layers still hides the sound
+  picture while no place stands out. Whether the Fotric adjusts its own gain: unknown.
+- **Left over.** Readings from before the heat camera's first standstill can be 2 °C too high. The app marks the standstill
+  and does not repair the readings.
+
+Other apps: HIKMICRO's [manual](https://webassets.hikmicrotech.com/global/asset/f12c9b09afc1433186d2c8cc3092f3f9.pdf)
+describes a manual range. In use, automatic modes were seen to act on it all the same.
+
+## Before and after
+
+Layers, Compare with: choose an earlier recording of the same place. Its average becomes zero, so only what got warmer or colder since then stands out. Heat only.
+The edges of both pictures are laid on each other first. A camera that moved up to 8 pixels is corrected, in whole pixels, not turned or resized. If the edges do not
+fit (under 0.5 on a scale to 1, a choice from a few recordings), the app says the differences may mean nothing. Each recording can be about 2 °C off on its own.
+Tested with a recording that was moved by 4 pixels and made 2.5 °C warmer in one place by computer: it shows +2.5 °C there. Not yet tested with a real before and after.
+
+## Next
+
+1. The installed program on Mac and Linux.
+2. Look live first, then keep the last minute.
+
+Not to be built: fault names or health scores, leak size, fever check, invented heat detail, absolute dB without a reference.
+
+## Where it runs
+
+| Where | Replay | Record |
+|---|---|---|
+| Windows | Yes, installed program or browser | Yes, needs ffmpeg |
+| Mac, Linux | Same page, UNVERIFIED | No: the part that talks to the devices is written for Windows |
+| Android | App for replay, see `docs/ANDROID.md`. Tried on an emulator only | Recording over USB, UNVERIFIED, only with someone beside the devices |
+| iPhone | Same page, UNVERIFIED | No (no WebUSB in Safari, UNVERIFIED) |
+
+Test recording without a device:
+`python tools/stetho_web.py --port 8738 --folder EMPTY_FOLDER --pretend SOUND.bin --pretend-heat HEAT.raw`
+
+## Open questions
+
+- Steady weak sources with nobody near (tones near 16.8, 18.5, 27.2, 39.8 and 40.5 kHz). Not identified.
+- dB values are relative. No sound level reference yet.
+- Delay between sound and picture: not measured.
+- The °C estimate has not been checked against a reference.

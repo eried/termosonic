@@ -1,0 +1,15 @@
+# Vendor apps: never commit
+docs/apk/
+*.apk
+*.xapk
+*.apks
+
+# Python
+__pycache__/
+.playwright-mcp/
+
+# Installed program
+node_modules/
+app/build/
+*.aab
+*.jks
