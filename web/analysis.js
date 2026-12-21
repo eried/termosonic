@@ -311,6 +311,7 @@ export function tidy(s) {
   if (s.tracks) out.tracks = tidyTracks(s.tracks, tidyPlace);
   out.shapes = list(s.shapes).filter(x => ["point", "line", "box", "ellipse"].includes(x.type) && at(x.a) && (x.type === "point" || at(x.b))).map((x, i) => ({ ...x, b: at(x.b) ? x.b : { ...x.a }, name: String(x.name || `Shape ${i + 1}`) }));
   out.notes = list(s.notes).filter(n => num(n.t));
+  if ("micAt" in s) out.micAt = at(s.micAt) && ["heat", "sound"].includes(s.micAt.layer) ? { u: s.micAt.u, v: s.micAt.v, layer: s.micAt.layer } : null;
   if (s.film) out.film = { ...s.film, format: ["16:9", "9:16", "1:1", "4:3"].includes(s.film.format) ? s.film.format : "16:9", captions: list(s.film.captions).filter(c => num(c.from) && num(c.to)),
     keys: list(s.film.keys).filter(k => num(k.v) && num(k.t) && k.look && three(k.pose?.look) && three(k.pose?.from)).sort((x, y) => x.v - y.v) };
   return out;

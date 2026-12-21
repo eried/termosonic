@@ -24,6 +24,9 @@
 |---|---|
 | ![Analyse](docs/pictures/analyse.png) | ![Mix](docs/pictures/mix.png) |
 | ![Track editor: every stream on a line of its own](docs/pictures/edit.png) | ![Video](docs/pictures/video.png) |
+| ![Live, with the bar of devices](docs/pictures/live.png) | ![Compare two, cut by a line](docs/pictures/compare-line.png) |
+
+What is new in 0.9, with pictures from the PC and a phone: [docs/LATEST.md](docs/LATEST.md).
 
 ## Try it
 

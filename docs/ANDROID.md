@@ -52,6 +52,10 @@ The same version built for API 36, on an emulator with Android 16: open, play, k
 Version 0.9.0 on an emulator with Android 16: Live and Record with camera and microphone, 28 to 29 pictures per second, 8 s kept from before Record, refused and allowed permissions,
 an alarm that records by itself, leaving the app and coming back.
 
+Version 0.9.9 on an emulator with Android 16, 2026-12-21: the example with every tool, Track editor, Compare two, a 13 s video at 720p saved in 6 s (H.264 with sound,
+checked frame by frame), Live and Record with camera and microphone for 27 and 31 s, the list, delete, picture, CSV and report, a whole-recording video in 17 s.
+Two faults were found and fixed: the report of a recording without heat, and videos from the phone view that showed the scene too small. Pictures: [LATEST.md](LATEST.md).
+
 Not tested: the app as Google Play delivers it, speed and memory on a real phone, real paper, a full phone.
 
 ## Recording on the phone
@@ -59,7 +63,7 @@ Not tested: the app as Google Play delivers it, speed and memory on a real phone
 | Device | State |
 |---|---|
 | The phone's camera and microphone | Works on an emulator |
-| HIKMICRO Mini2 V2 on USB | Written, UNVERIFIED. It gets the standard requests that start any USB camera, the same as from Windows: which picture, then go. Nothing that the device keeps is changed. It answers with room for 209,920 bytes per picture; the measuring picture has 176,128 |
+| HIKMICRO Mini2 V2 on USB | A short heat and camera recording on a Pixel 10 Pro (Android 17), 2026-12-20. Longer use: not yet tried. It gets the standard requests that start any USB camera, the same as from Windows: which picture, then go. Nothing that the device keeps is changed. It answers with room for 209,920 bytes per picture; the measuring picture has 176,128 |
 | Fotric TD2 Geek | Not built. Its sound needs requests to its FTDI chip. Its camera sends in a way (isochronous) that Android's own USB functions do not offer |
 
 Only with someone beside the devices.

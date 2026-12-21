@@ -55,6 +55,7 @@ let tone = read("tone", { heat: "Iron", sound: "Ocean", second: "White", mix: "M
 let mix = read("blend", { how: "layers", own: "h * s" }); // how sound and heat become one picture
 let better = 0; // step of BETTER
 let shapes = [], selected = null, tool = null, made = 0; // things drawn on a layer, see analysis.js
+let micAt = null; // where a microphone without a sound camera stood: { u, v, layer }. Its sound has no place of its own.
 let alarm = { hi: null, lo: null, clear: null, beep: false, record: false, where: "" };
 let filter = { lo: null, hi: null, moved: false, inside: false, style: 0, cut: true }; // what of the heat picture is seen
 let fixed = read("scale", { on: false, lo: 18, hi: 40, sound: null }); // the same colours for the same value, in every recording
@@ -170,7 +171,7 @@ function begin(name, info, sound, heat, duration, streams = {}) {
   for (const n of ["sound", "heat", "mix", "floor"]) stage.remove(n);
   stage.setPicture(null);
   pop(null); finds = base = null; findWhat = "all"; findFrom = 0;
-  now = 0; shapes = []; selected = null; made = 0; shown = ""; held = null; cache = new WeakMap();
+  now = 0; shapes = []; micAt = null; selected = null; made = 0; shown = ""; held = null; cache = new WeakMap();
   Object.assign(rec, { zero: null, zeroAt: null, kind: sound ? "sound" : "heat" });
   $("r-compare").ariaPressed = false;
   Object.assign(filter, { lo: null, hi: null, moved: false, inside: false }); syncFilter();
@@ -269,7 +270,7 @@ function use(s) {
   rec.aligned = !!s.align;
   shapes = (s.shapes || []).filter(x => rec[x.layer]);
   shapes.forEach((x, i) => { if (shapes.findIndex(y => y.slot === x.slot) < i) x.slot = SLOTS.find(n => !shapes.some(y => y.slot === n)) ?? x.slot; }); // from when each layer had its own
-  made = s.made || shapes.length; notes = s.notes || [];
+  made = s.made || shapes.length; notes = s.notes || []; micAt = rec.sound?.alone && s.micAt && rec[s.micAt.layer] ? s.micAt : null;
   alarm = { ...alarm, ...s.alarm };
   film.load(s.film);
   tracks = s.tracks || {}; trimmed = T.tidyTrim(s.trim, rec.duration);
@@ -280,12 +281,12 @@ function use(s) {
 }
 let waiting = 0, sending = null, past = [], ahead = [], current = null, changedAt = 0; // past: what can be undone, ahead: what can be done again
 let many = 0; // how many things there are: adding or deleting one is always a step of its own
-const written = () => JSON.stringify({ align, aligned: rec.aligned, shapes, made, notes, alarm, film: film.data, tracks, trim: trimmed, heard });
+const written = () => JSON.stringify({ align, aligned: rec.aligned, shapes, made, micAt, notes, alarm, film: film.data, tracks, trim: trimmed, heard });
 function keep() {
   if (!rec || rec.live || rec.loading || follows) return;
   const state = written(), t = performance.now();
   if (state === current) return;
-  const count = shapes.length + notes.length + film.data.keys.length + film.data.captions.length;
+  const count = shapes.length + !!micAt + notes.length + film.data.keys.length + film.data.captions.length;
   if (current && (t - changedAt > 700 || count !== many)) { past.push(current); past.splice(0, past.length - 60); } // one drag is one step
   many = count; changedAt = t; current = state; ahead = [];
   syncSteps();
@@ -760,6 +761,12 @@ function drawMarks(g, k = 1, edit = false) {
     const told = double && against(measured(s, rec.kind), twin.other.measured(shapes.indexOf(s), rec.kind), unit()) || (!cellsOn(s, i).length ? (rec.both && heardIn(s).slice(2)) || `outside the ${rec.kind} picture` : s.type === "point" ? said(v.max, also(onto(a, s.layer, rec.kind))) : said(v[stat(s)], rec.both && !tight ? heardIn(s) : "", WORD[stat(s)]() + " "));
     label(top.x, top.y, `${s.name}  ${told}`, colourOf(s));
   }
+  const mic = micAt && rec.sound?.alone && !double && look[micAt.layer] > 0.05 && stage.onScreen(micAt.u, micAt.v, micAt.layer);
+  if (mic && !mic.behind) { // a microphone, standing where it stood
+    g.lineCap = "round";
+    for (const [c, w] of [["rgba(0,0,0,.75)", 5], ["#fff", 2]]) { g.strokeStyle = c; g.lineWidth = w * k; g.beginPath(); g.roundRect(mic.x - 4 * k, mic.y - 14 * k, 8 * k, 13 * k, 4 * k); g.moveTo(mic.x + 7.5 * k, mic.y - 6 * k); g.arc(mic.x, mic.y - 6 * k, 7.5 * k, 0, Math.PI); g.moveTo(mic.x, mic.y + 1.5 * k); g.lineTo(mic.x, mic.y + 6 * k); g.stroke(); }
+    label(mic.x, mic.y - 8 * k, `Microphone  ${micLevel()}`, PALE);
+  }
   if (finding() && finds) finds.list.forEach((f, n) => { // numbered rings, one half for each sense
     const p = look[f.layer] > 0.05 && stage.onScreen(f.u, f.v, f.layer), r = 15 * k;
     if (!p || p.behind) return;
@@ -896,7 +903,7 @@ function pickTool(t) {
   if (tool && fromTop()) view("3d"); // there must be a picture to draw on
   document.querySelectorAll("[data-tool]").forEach(b => { b.ariaPressed = b.dataset.tool === tool; });
   $("view").classList.toggle("drawing", !!tool);
-  if (tool && small()) say(tool === "point" ? "Tap a place" : "Drag to draw"); // the menu with the chosen tool is closed there
+  if (tool && small()) say(tool === "point" || tool === "mic" ? "Tap a place" : "Drag to draw"); // the menu with the chosen tool is closed there
 }
 // Freeze a following shape where it is now, so that it can be changed by hand.
 function settle(s) { if (s.follow) Object.assign(s, A.moved(s, store(s).path?.[indexNear(now, s.layer)])); s.from = indexNear(now, s.layer); forget(s); }
@@ -908,6 +915,7 @@ $("view").addEventListener("pointerdown", e => {
   if (!rec || !count() || aligning || busy || !e.isPrimary || e.button) return;
   if (film.on) { film.play(false); return; }
   const q = here(e), p = reached(q);
+  if (tool === "mic") { down = null; if (p) { micAt = { u: p.u, v: p.v, layer: p.layer }; pickTool(null); listed = ""; keep(); } else say("Nothing was measured here."); return; }
   if (tool) { const s = p && addShape(tool, p); if (s) grab = { s, part: "b", p: { u: p.u, v: p.v }, fresh: true }; else if (!p) say(`Nothing was measured here.`); }
   else { const h = hit(q, e.pointerType === "touch" ? 20 : 9); if (h) { selected = h.s; grab = { ...h, p: placeOn(q, h.s.layer), at: q, still: true }; } }
   if (grab || tool) stage.controls.enabled = false;
@@ -1656,7 +1664,7 @@ function clear() {
   opening++; mixer.stop(); play(false); sending?.(); pop(null); pickTool(null); say("");
   for (const n of ["sound", "heat", "mix", "floor"]) stage.remove(n);
   stage.setPicture(null); cameraShown = null; held = null;
-  rec = null; shapes = []; selected = null; notes = []; tracks = {}; heard = ""; trimmed = null; lanes = null;
+  rec = null; shapes = []; micAt = null; selected = null; notes = []; tracks = {}; heard = ""; trimmed = null; lanes = null;
   over(); fit($("time")); $("moments").replaceChildren(); $("bar").hidden = true; $("loading").hidden = true;
   $("name").textContent = "File"; history.replaceState(null, "", location.pathname);
   layout(); resize();
@@ -1828,7 +1836,7 @@ function layout() {
   off("hear", still || film.on || !heard); off("speed", still || film.on);
   // The column at the right: always as wide, so that the picture stays where it is.
   $("freq").hidden = !rec || film.on || silent() || (small() || low()) && !heard; off("freq", !heard);
-  $("scale").hidden = $("under").hidden = !rec || film.on || silent(); $("zero").hidden = $("m-zero").hidden = rec?.kind !== "sound" && !rec?.both; $("trust").hidden = rec?.kind !== "heat"; document.documentElement.style.setProperty("--under", rec?.both ? "124px" : "84px");
+  $("scale").hidden = $("under").hidden = !rec || film.on || silent(); $("zero").hidden = $("m-zero").hidden = rec?.kind !== "sound" && !rec?.both; $("m-mic").hidden = !rec?.sound?.alone || rec.live || !(rec.heat || rec.pictures.length); $("trust").hidden = rec?.kind !== "heat"; document.documentElement.style.setProperty("--under", rec?.both ? "124px" : "84px");
   // The tools stay in their places too.
   $("rail").hidden = small() && (!rec || aligning); off("rail", aligning);
   for (const id of ["r-measure", "r-show", "r-colours", "r-graphs"]) $(id).disabled = !rec;
@@ -2211,9 +2219,17 @@ $("r-better").onclick = enhance; $("r-compare").onclick = compare;
 // The shapes on the picture, with what they measure now.
 let listed = "";
 const measured = (s, k) => { if (!s || !rec[k] || !count(k)) return NaN; const i = indexNear(now, k); return cellsOn(s, i, k).length ? statsAt(s, i, k)?.[stat(s, k)] ?? NaN : NaN; };
+// How loud the microphone is now, against the loudest of the recording.
+const micLevel = () => { const v = rec.sound.peak[indexNear(now, "sound")]; return v > 0 ? show(dB(v / loud()), "sound") : "quiet"; };
+function micItem() {
+  const d = document.createElement("div"), b = document.createElement("div"), x = document.createElement("button"), i = document.createElement("i"), n = document.createElement("span"), v = document.createElement("small");
+  d.className = "item"; b.className = "go"; i.className = "mic"; n.textContent = "Microphone"; b.append(i, n, v);
+  x.className = "round"; x.ariaLabel = x.title = "Remove the microphone"; x.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>'; x.onclick = () => { micAt = null; listed = ""; keep(); dirty = true; };
+  d.append(b, x); return d;
+}
 function listShapes() {
   if ($("p-measure").hidden || !rec) return;
-  const key = JSON.stringify([shapes.map(s => [s.name, s.slot]), shapes.indexOf(selected)]), host = $("shapes");
+  const key = JSON.stringify([shapes.map(s => [s.name, s.slot]), shapes.indexOf(selected), !!micAt]), host = $("shapes");
   if (key !== listed) {
     listed = key;
     host.replaceChildren(...shapes.map(s => {
@@ -2222,8 +2238,9 @@ function listShapes() {
       b.onclick = () => { selected = selected === s ? null : s; dirty = true; };
       x.className = "round"; x.ariaLabel = x.title = `Delete ${s.name}`; x.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>'; x.onclick = () => { removeShape(s); dirty = true; };
       d.append(b, x); return d;
-    }));
+    }), ...micAt ? [micItem()] : []);
   }
+  if (micAt) { const at = host.lastChild.querySelector("small"), told = micLevel(); if (at.textContent !== told) at.textContent = told; }
   shapes.forEach((s, n) => {
     const told = ["heat", "sound"].filter(k => rec[k] && count(k)).map(k => { const v = measured(s, k); return twin?.ready && against(v, twin.other.measured(n, k), unit(k)) || (Number.isFinite(v) ? show(v, k) : ""); }).filter(Boolean).join(twin ? "\n" : ", ") || "no value now", at = host.children[n].querySelector("small");
     if (at.textContent !== told) at.textContent = told;
@@ -2259,6 +2276,8 @@ const PRESS = {
   "?": () => $("keys").showModal(),
 };
 const typing = e => e.target.matches?.("input:not([type=range]):not([type=checkbox]), select") || document.querySelector("dialog[open]") || ((e.ctrlKey || e.metaKey || e.altKey) && !e.getModifierState?.("AltGraph"));
+// A screen without a pointer that can hover (a phone) keeps :hover on the last button tapped, so it looked chosen: there, hover never matches.
+if (matchMedia("(hover: none)").matches) (function noHover(rules) { for (const r of rules) { if (r.selectorText?.includes(":hover")) r.selectorText = r.selectorText.replaceAll(":hover", ":not(*)"); else if (r.cssRules) noHover(r.cssRules); } })([...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch { return []; } }));
 for (const [n, on] of [["pointerdown", true], ["keydown", false]]) addEventListener(n, e => { if (on || e.key === "Tab" || e.key.startsWith("Arrow")) document.body.classList.toggle("mouse", on); }, true); // the frame around a button is for the keyboard
 addEventListener("keydown", e => {
   closeHere();
@@ -2344,6 +2363,7 @@ $("report").onclick = async () => {
       rec.heat && "Temperatures are estimates, about 2 °C either way. Shiny metal can look colder than it is.",
       still.length && `The heat camera sent no new picture at ${still.map(([a, b]) => `${a.toFixed(1)} to ${b.toFixed(1)} s`).join(", ")}. Readings before the first of these can be too high.`,
       rec.sound && "Sound levels compare within this recording. They are not sound pressure levels.",
+      micAt && "The microphone stood at the place marked on the pictures. Its sound has loudness and pitch, but no direction.",
       rec.sound && rec.heat && "Heat and sound only line up at the distance they were aligned for.",
       rec.info.pretend && "This is a recording played back for a test, not from the device."].filter(Boolean) });
     say("");
@@ -2884,7 +2904,7 @@ function exampleCard() {
   const row = document.createElement("div"), hide = document.createElement("button"), card = document.createElement("button"), words = document.createElement("div"), title = document.createElement("strong"), what = document.createElement("span");
   card.className = "card"; card.id = "example"; title.textContent = "Example"; what.textContent = "Computed, not measured"; words.append(title, what); card.append(words, thumb("example/thumb.jpg"));
   card.onclick = () => { $("library").close(); openExample(); };
-  row.className = "kept"; hide.className = "round"; hide.id = "example-hide"; hide.title = "Hide"; hide.ariaLabel = "Hide the example"; hide.innerHTML = '<svg aria-hidden="true"><use href="#i-close"/></svg>'; hide.onclick = () => sure("Hide the example?", "You can bring it back under UI, Settings.", "Hide", () => showExample(true));
+  row.className = "kept"; hide.className = "round"; hide.id = "example-hide"; hide.title = "Hide"; hide.ariaLabel = "Hide the example"; hide.innerHTML = '<svg aria-hidden="true"><use href="#i-hide"/></svg>'; hide.onclick = () => sure("Hide the example?", "You can bring it back under UI, Settings.", "Hide", () => showExample(true));
   row.append(card, hide); return row;
 }
 list().then(async () => {

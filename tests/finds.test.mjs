@@ -117,5 +117,7 @@ test("what was kept with a recording: good things stay, broken ones are left out
   assert.deepEqual(t.shapes.map(s => s.type), ["box", "point"]); assert.deepEqual(t.shapes[1].b, box.a);
   assert.deepEqual([t.notes, t.film.keys.length, t.film.captions, t.film.format], [[], 1, [], "16:9"]);
   assert.equal(A.tidy({ align: { x: NaN } }).align, undefined);
+  assert.deepEqual(A.tidy({ micAt: { u: 0.3, v: 0.4, layer: "heat", x: 1 } }).micAt, { u: 0.3, v: 0.4, layer: "heat" }); // where the microphone stood
+  for (const micAt of [{ u: 0.3, layer: "heat" }, { u: 0.3, v: 0.4, layer: "floor" }, "x"]) assert.equal(A.tidy({ micAt }).micAt, null);
   for (const bad of [null, 5, [], "x"]) assert.deepEqual(A.tidy(bad), {});
 });

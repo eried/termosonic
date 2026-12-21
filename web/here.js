@@ -1,13 +1,13 @@
 // Extra actions right where the pointer is: right click with a mouse, press and hold with a finger or pen,
 // the menu key or Shift+F10 on the keyboard. The same list on every system, so it does not rely on the system's own menus.
-const HOLD = 500, STILL = 8; // ms, and how far a finger may tremble in px
+const HOLD = 500, STILL = 8, MOST = 6; // ms, how far a finger may tremble in px, and how many icons stand around the place
 
 let box = null, back = null;
 export const closeHere = () => { if (!box || box.hidden) return; box.hidden = true; if (box.contains(document.activeElement)) back?.focus({ preventScroll: true }); };
 
 const say = text => { const p = box.querySelector("p"); p.textContent = text || ""; p.hidden = !text; };
 
-// A ring of icons around the place. items: [icon, all the words, what it does, chosen or not, short word]. Empty places in the list are skipped.
+// A small ring of icons around the place; the words of one show while it is pointed at. items: [icon, all the words, what it does, chosen or not, short word]. Empty places in the list are skipped.
 export function openHere(x, y, items, keys = false) {
   items = items.filter(Boolean);
   closeHere();
@@ -28,21 +28,29 @@ export function openHere(x, y, items, keys = false) {
     });
   }
   back = document.activeElement;
-  const n = items.length, far = Math.max(n < 3 ? 62 : 78, n * 76 / (2 * Math.PI)), room = far + 42;
+  const fine = matchMedia("(pointer: fine)").matches, ring = n => Math.max(fine ? 60 : 68, n * (fine ? 54 : 60) / (2 * Math.PI)), room = ring(MOST + 2) + 40;
   let cx = innerWidth < 2 * room ? innerWidth / 2 : Math.max(room, Math.min(x, innerWidth - room)), cy = Math.max(room, Math.min(y, innerHeight - room));
   const dx = cx - x, dy = cy - y, d = Math.hypot(dx, dy); // pushed away by the window's edge: the pointer must not end up on an icon
-  if (d > far - 50 && d < far + 50) { cx = Math.max(room, Math.min(x + dx / d * (far + 50), innerWidth - room)); cy = Math.max(room, Math.min(y + dy / d * (far + 50), innerHeight - room)); }
-  const words = document.createElement("p");
-  words.hidden = true; words.style[cy - far > 92 ? "bottom" : "top"] = far + 44 + "px";
-  box.replaceChildren(...items.map(([icon, text, run, on, short = text], i) => {
-    const b = document.createElement("button"), s = document.createElement("span"), turn = (i / n - 0.25) * 2 * Math.PI;
-    b.setAttribute("role", "menuitem"); b.innerHTML = `<svg aria-hidden="true"><use href="#i-${icon}"/></svg>`; b.ariaLabel = text; s.textContent = short; b.append(s);
-    b.style.left = Math.round(Math.cos(turn) * far) + "px"; b.style.top = Math.round(Math.sin(turn) * far) + "px";
-    if (on) b.classList.add("on");
-    b.onpointerenter = b.onfocus = () => say(text); b.onpointerleave = () => say("");
-    b.onclick = () => { closeHere(); run(); };
-    return b;
-  }), words);
+  const far0 = ring(Math.min(items.length, MOST)); if (d > far0 - 34 && d < far0 + 34) { cx = Math.max(room, Math.min(x + dx / d * (far0 + 34), innerWidth - room)); cy = Math.max(room, Math.min(y + dy / d * (far0 + 34), innerHeight - room)); }
+  const above = cy - far0 > 92;
+  // Six at most around the place: past that the sixth is More, which turns the ring to the others (eight at most, then More again).
+  const fill = (list, most = MOST) => {
+    const shown = list.length > most ? [...list.slice(0, most - 1), ["dots", "More", () => fill([...list.slice(most - 1), ["back", "Back", () => fill(list, most), false, "Back", true]], MOST + 2), false, "More", true]] : list, n = shown.length, far = ring(n), inside = box.contains(document.activeElement);
+    const words = document.createElement("p");
+    words.hidden = true; words.style[above ? "bottom" : "top"] = far + 32 + "px";
+    box.replaceChildren(...shown.map(([icon, text, run, on, short = text, stay], i) => {
+      const b = document.createElement("button"), turn = (i / n - 0.25) * 2 * Math.PI;
+      b.setAttribute("role", "menuitem"); b.innerHTML = `<svg aria-hidden="true"><use href="#i-${icon}"/></svg>`; b.ariaLabel = text; b.title = "";
+      b.style.left = Math.round(Math.cos(turn) * far) + "px"; b.style.top = Math.round(Math.sin(turn) * far) + "px";
+      if (on) b.classList.add("on");
+      if (stay) b.classList.add("more");
+      b.onpointerenter = b.onfocus = () => say(text); b.onpointerleave = () => say(box.contains(document.activeElement) ? document.activeElement.ariaLabel : "");
+      b.onclick = () => { if (!stay) closeHere(); run(); };
+      return b;
+    }), words);
+    if (inside) box.firstElementChild.focus({ preventScroll: true });
+  };
+  fill(items);
   box.style.left = cx + "px"; box.style.top = cy + "px"; box.style.setProperty("--x", x - cx + "px"); box.style.setProperty("--y", y - cy + "px");
   box.hidden = false;
   if (keys) box.firstElementChild.focus({ preventScroll: true });

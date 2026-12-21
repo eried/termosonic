@@ -1,5 +1,7 @@
 # Features
 
+Pictures of what is new since 0.9.0: [LATEST.md](LATEST.md).
+
 One app, in `web/`. The 3D scene is the app; the tools stand at the left with their names: Analyse, Measure, Layers, Colours, Graphs, Notes. Files and saving are behind the name of the recording. Recordings stay on this
 computer. Recorded files are never changed: what you add lies beside them as `NAME.stetho.json`.
 
@@ -20,6 +22,7 @@ recordings played back as if live. Other cameras and microphones: UNVERIFIED.
 | Moments | Labels on the time line: hottest, coldest, loudest, loud, alarms, notes. Tap one to go there, or step through them. Key H goes close |
 | Analyse | Sound: loudest, longest, repeating. Heat: hottest, coldest, warmed first, warmed fastest, cooled fastest. Or all places, or only those both loud and warm. Says what is doubtful |
 | Measure | Points, lines, boxes and circles. Each measures heat and sound at the same place, with highest, lowest, average. The table also says how much of the time the loudest place was inside each one. Boxes can follow a thing |
+| Where the microphone was | With a microphone and no sound camera, Measure has Microphone: tap the picture where it stood. The mark shows its loudness now, is kept with the recording and goes into pictures, videos and the report. Its sound still has no direction. |
 | Alarm | Hotter, colder, or sound above the rest. With only a microphone: above the last 10 s. While live it can record by itself: from a few seconds before until 5 s after the alarm, at most 10 recordings until somebody looks. All are watched at once, whichever layer is in front. Red on the time line, with a beep |
 | Layers | Camera and floor and how strongly they are seen, only a temperature range, only what differs from usual, only inside shapes, sharpen, compare with a moment or with an earlier recording. Highest or lowest so far: every place keeps its value from the start, so at the end the whole recording is one picture. Marks and graphs still measure the moment |
 | Colours | 60 palettes and your own, two palettes at once, steps. Lock: same colours in every recording |
@@ -35,6 +38,7 @@ recordings played back as if live. Other cameras and microphones: UNVERIFIED.
 | Compare two | A mode, in the list at the upper right. A second recording with the same angle, one colour scale, the same measuring places and one time. A slider goes from the first to the second (C jumps between them). Between its ends both are seen: faded into each other, cut by a line that can be dragged, or side by side. Every measuring place then shows both values and the difference. The second can be moved in time alone. The table shows the difference. Each camera can be 2 °C off, and loudness only compares from the same distance |
 | Report | What stands out with a close picture of each place, measurements, graphs, how far to trust them. Print it or save it as PDF |
 | Save | All in one place, behind the name of the recording. Picture, values over time of heat and sound as CSV, all frames for MATLAB, pictures for a 3D model |
+| Moving between modes | The picture glides to its new place in about 0.4 s, with the scales, zoom buttons and tool row. What a mode brings fades in. Reduced motion in the system: at once |
 | Undo, redo | Buttons beside the name, or Ctrl+Z and Ctrl+Y. For shapes, alignment, notes, edit and video |
 
 All keys: press `?`.
@@ -160,9 +164,8 @@ Tested with a recording that was moved by 4 pixels and made 2.5 °C warmer in on
 ## Next
 
 1. Recording on a Mac, tried with the devices.
-2. The heat camera on a phone, tried with the device.
-3. The place of a separate microphone, marked on the picture.
-4. The installed program on Linux.
+2. The heat camera on a phone, used for longer than a few seconds. Live on a phone checked for smoothness.
+3. The installed program on Linux.
 
 Not to be built: fault names or health scores, leak size, fever check, invented heat detail, absolute dB without a reference.
 
@@ -173,7 +176,7 @@ Not to be built: fault names or health scores, leak size, fever check, invented 
 | Windows | Yes, installed program or browser | Yes, needs ffmpeg |
 | Mac | Yes, started on a Mac mini M1 | The same code as on Windows, with ffmpeg's names for a Mac. UNVERIFIED. The Fotric also needs FTDI's D2XX library there |
 | Linux | Same page, UNVERIFIED | No |
-| Android | Yes, see `docs/ANDROID.md` | The phone's camera and microphone: tried on an emulator. The heat camera over USB: UNVERIFIED, only with someone beside it |
+| Android | Yes, see `docs/ANDROID.md` | The phone's camera and microphone: tried on an emulator. The heat camera over USB: a short recording on a Pixel 10 Pro, 2026-12-20. The sound camera: not built |
 | iPhone | Same page, UNVERIFIED | No (no WebUSB in Safari, UNVERIFIED) |
 
 Test recording without a device:
