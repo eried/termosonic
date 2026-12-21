@@ -31,7 +31,7 @@ def recordings(folder: Path) -> dict[str, dict[str, Path]]:
     """Find recordings: files with the same name belong together. A sound stream needs its information file.
 
     Parts: sound, heat (thermal) and video as recorded, info, and a1, a2... v1, v2... for more sound and video."""
-    found, heard = {}, set()
+    found, heard, filmed = {}, set(), set()
     for p in sorted(folder.glob("*/raw/*")):
         try:
             size, info = p.stat().st_size, None
@@ -49,6 +49,8 @@ def recordings(folder: Path) -> dict[str, dict[str, Path]]:
             files["info"] = p
             if "sample_rate" in info:
                 heard.add(f"{p.parts[-3]}/{p.stem}")
+            if info.get("camera_times") and "recorded_with" in info:
+                filmed.add(f"{p.parts[-3]}/{p.stem}")
         elif p.suffix in (".mkv", ".mjpeg") and size:
             files["video"] = p
         elif p.suffix == ".raw" and size and size % THERMAL_FRAME == 0:
@@ -56,20 +58,23 @@ def recordings(folder: Path) -> dict[str, dict[str, Path]]:
     for name, files in list(found.items()):
         if "sound" in files and name not in heard:
             del files["sound"]
-        if not main_of(files):
+        if not main_of(files) and not ("video" in files and name in filmed):
             del found[name]
     return found
 
 
 def main_of(files: dict[str, Path]) -> str | None:
-    """The part that gives a recording its length. A microphone can do it, if it was recorded here."""
+    """The part that gives a recording its length. A microphone can do it, if it was recorded here. None: the film does."""
     return next((k for k in ("sound", "thermal") if k in files), None) or next((k for k in sorted(files) if k[0] == "a" and "info" in files), None)
 
 
 def describe(name: str, files: dict[str, Path]) -> dict:
     part = main_of(files)
-    main = files[part]
-    seconds = main.stat().st_size / {"sound": 1_680_000, "thermal": THERMAL_FRAME * 25}.get(part, 2 * sl.MIC_RATE)
+    main = files[part or "video"]
+    if part:
+        seconds = main.stat().st_size / {"sound": 1_680_000, "thermal": THERMAL_FRAME * 25}.get(part, 2 * sl.MIC_RATE)
+    else:
+        seconds = json.loads(files["info"].read_text(encoding="utf-8")).get("seconds", 0)
     date = datetime.fromtimestamp(main.stat().st_mtime).isoformat(" ", "minutes")
     return {"name": name, "parts": sorted(files), "seconds": seconds, "date": date}
 
@@ -114,6 +119,28 @@ def middle_picture(video: Path) -> bytes:
     return found[len(found) // 2] if found else b""
 
 
+def glimpse(files: dict[str, Path]) -> tuple[bytes, str]:
+    """What the list of recordings shows: a camera picture, or a piece from the middle that the page draws (web/thumb.js)."""
+    if "video" in files:
+        return middle_picture(files["video"]), "image/jpeg"
+    part = "thermal" if "thermal" in files else main_of(files)
+    if part is None:
+        return b"", ""
+    size = files[part].stat().st_size
+    with files[part].open("rb") as f:
+        if part == "thermal":
+            f.seek(size // THERMAL_FRAME // 2 * THERMAL_FRAME)
+            return f.read(2 * 256 * 192), "application/x-heat"
+        if part == "sound":
+            f.seek(max(0, size // 2 - 150_000))
+            return f.read(300_000), "application/x-map"
+        out = []
+        for k in range(44):  # short pieces from start to end
+            f.seek(44 + (size - 44) * k // 44 // 2 * 2)
+            out.append(f.read(1024).ljust(1024, b"\0"))
+        return b"".join(out), "application/x-wave"
+
+
 class Handler(SimpleHTTPRequestHandler):
     extensions_map = SimpleHTTPRequestHandler.extensions_map | {".js": "text/javascript", ".svg": "image/svg+xml"}
 
@@ -148,8 +175,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(file.read_bytes() if file and file.exists() else b"{}", "application/json")
         if path.startswith("/api/picture/"):
             files = recordings(self.folder).get(path[len("/api/picture/"):], {})
-            picture = middle_picture(files["video"]) if "video" in files else b""
-            return self.reply(picture, "image/jpeg") if picture else self.send_error(404)
+            picture, kind = glimpse(files)
+            return self.reply(picture, kind) if picture else self.send_error(404)
         if path.startswith("/api/pack/"):
             return self.pack(path[len("/api/pack/"):])
         if path.startswith("/api/file/"):
@@ -203,8 +230,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.remove(path[len("/api/remove/"):])
             ask = json.loads(self.rfile.read(size)) if size > 0 else {}
             if self.path == "/api/live/start":
-                return self.stream(self.live.start(ask["seconds"], ask["band"], ask["use"]))
-            if self.path == "/api/live/band":
+                return self.stream(self.live.start(ask["band"], ask["use"]))
+            if self.path == "/api/live/record":
+                self.live.record(ask["seconds"])
+            elif self.path == "/api/live/prepare":
+                self.live.prepare(ask["past"], ask["watching"])
+            elif self.path == "/api/live/band":
                 self.live.set_band(ask["band"])
             elif self.path == "/api/live/stop":
                 self.live.stop()
@@ -249,7 +280,7 @@ class Handler(SimpleHTTPRequestHandler):
         files = recordings(self.folder).get(name, {})
         if part not in files or not (part == "video" or re.fullmatch(r"[av]\d+", part)):
             return self.send_error(404)
-        if part == main_of(files):
+        if part == (main_of(files) or "video"):
             raise ValueError("this is all that the recording has")
         throw_away(files[part])
         self.reply(b"ok", "text/plain")
@@ -277,7 +308,8 @@ class Handler(SimpleHTTPRequestHandler):
                 if kind == sl.END:
                     return
         except OSError:  # the page is gone, so nobody is watching
-            self.live.stop()
+            if self.live.out is source:
+                self.live.stop()
 
     def reply(self, body: bytes, kind: str, status=200):
         self.send_response(status)
@@ -289,7 +321,7 @@ class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")
         # No other site may show this page in a frame (a hidden one could catch a click on Record) or put its pictures in its own.
-        self.send_header("Content-Security-Policy", "frame-ancestors 'none'")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'self'")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
         self.send_header("X-Content-Type-Options", "nosniff")
         super().end_headers()

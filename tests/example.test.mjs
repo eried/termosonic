@@ -3,7 +3,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import * as D from "../web/decode.js";
 import { tidy } from "../web/analysis.js";
+import { readFile } from "node:fs/promises";
 import { INFO, SECONDS, SESSION, example } from "../web/example.js";
+
+globalThis.fetch = async url => new Response(await readFile(url)); // the app gets its files from its own server
+test("the example: camera", async () => {
+  const film = await example("video"), n = film.reduce((k, x, i) => k + (x === 0xff && film[i + 1] === 0xd8 && film[i + 2] === 0xff), 0);
+  assert.equal(n, INFO.camera_times.length); assert.ok(film.length < 30e6);
+});
 
 test("the example: sound", async () => {
   const info = JSON.parse(new TextDecoder().decode(await example("info"))), s = D.decodeSound(await example("sound"), info);

@@ -56,6 +56,10 @@ export class Gram {
     }
     return this.done > from;
   }
+  drop(seconds) { // forgets the first ones
+    const c = Math.min(this.done, Math.round(seconds * this.rate));
+    this.data.copyWithin(0, c * 256); this.done -= c; this.data.fill(0, this.done * 256);
+  }
 }
 
 // Move a band [low, high] Hz down so that it starts at 300 Hz. One that can be heard as it is stays where it is. Returns

@@ -12,8 +12,8 @@ Needs Node, Python 3.12 with numpy and PyInstaller. Result: `app/build/out/`. Fr
 
 | System | Build | State |
 |---|---|---|
-| Windows 11 | `Termosonic Setup 0.8.0.exe` | Program tested 2026-12-19: opens recordings, saves video with sound, stops cleanly after a crash. The installer itself has not been run |
-| Mac | `.dmg`, to be built on a Mac | Built and started on a Mac mini M1, macOS 27.2.1, 2026-12-20. Replay only |
+| Windows 11 | `Termosonic Setup 0.8.2.exe` | Program tested 2026-12-19: opens recordings, saves video with sound, stops cleanly after a crash. The 0.8.2 installer ran in Windows Sandbox on 2026-12-20, with Smart App Control switched off there: it blocks unsigned installers |
+| Mac | `.dmg`, to be built on a Mac | 0.7.8 was built and started on a Mac mini M1, macOS 27.2.1, 2026-12-20. Recording is written for it with the same code, not yet tried |
 | Linux | `.AppImage`, to be built on Linux | UNVERIFIED. Replay only |
 
 Each system needs its own build: PyInstaller's output
@@ -30,7 +30,7 @@ detritus not allowed". Then build elsewhere: `npm run dist -- -c.directories.out
     npm run helper
     npx electron-builder --config store.config.js --publish never
 
-Makes `app/build/store/Termosonic 1.0.N.appx`, where N is the number that the Android app also has: 0.8.0 gives 711. The Store signs it.
+Makes `app/build/store/Termosonic 1.0.N.appx`, where N is the number that the Android app also has: 0.8.1 gives 711. The Store signs it.
 Name and publisher come from Partner Center, see `app/store.config.js`.
 
 ## Before giving it to others

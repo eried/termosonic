@@ -1,5 +1,5 @@
 // The window around the app. It starts the helper, which serves the pages and the recordings to this computer only.
-const { app, BrowserWindow, Menu, dialog, shell } = require("electron");
+const { app, BrowserWindow, Menu, dialog, screen, shell } = require("electron");
 const { spawn } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -31,7 +31,8 @@ function startHelper(port) {
 }
 
 function open() {
-  win = new BrowserWindow({ width: 1500, height: 950, minWidth: 780, minHeight: 600, backgroundColor: "#2d2e2e", autoHideMenuBar: true, title: "Termosonic",
+  const room = screen.getPrimaryDisplay().workAreaSize; // never larger than the screen
+  win = new BrowserWindow({ width: Math.min(1500, room.width), height: Math.min(950, room.height), minWidth: Math.min(780, room.width), minHeight: Math.min(600, room.height), backgroundColor: "#2d2e2e", autoHideMenuBar: true, title: "Termosonic",
     titleBarStyle: "hidden", titleBarOverlay: process.platform === "darwin" ? { height: 68 } : { color: "#00000000", symbolColor: "#b4babc", height: 68 } }); // the top row of the app is the title bar, so the name is not there twice
   win.on("closed", () => { win = null; });
   const inside = url => url === address || url.startsWith(address + "/");
@@ -45,6 +46,10 @@ function open() {
     if (!/^#[0-9a-f]{6}$/i.test(colour || "") || process.platform === "darwin") return;
     const [r, g, b] = [1, 3, 5].map(i => parseInt(colour.slice(i, i + 2), 16));
     win?.setTitleBarOverlay({ color: "#00000000", symbolColor: r * 0.3 + g * 0.59 + b * 0.11 > 128 ? "#3c4448" : "#b4babc", height: 68 });
+  });
+  win.webContents.session.on("will-download", (_, item) => { // the page hears when the file is really there, or that nobody wanted it
+    item.setSaveDialogOptions({ title: "Save" });
+    item.once("done", (_, state) => { if (win) win.webContents.executeJavaScript(`dispatchEvent(new CustomEvent("saved", { detail: ${JSON.stringify({ url: item.getURL(), state })} }))`).catch(() => {}); });
   });
   win.loadURL(address);
 }

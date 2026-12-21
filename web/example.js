@@ -1,10 +1,10 @@
-// The built-in example: a drawn workshop, computed and not measured. A pipe that loses air gets colder, a bearing that knocks
-// gets warmer. It comes as the same bytes as a recording, so it goes through the same decoders. Only the camera part uses the DOM.
+// The built-in example: a pump room, computed and not measured. A pipe joint that loses air gets colder, a bearing that knocks
+// gets warmer. It comes as the same bytes as a recording, so it goes through the same decoders. tools/example makes its pictures.
 import { COLS, ROWS, CELLS, PAIRS, TW, TH, TFRAME, HEAT } from "./decode.js";
 
 export const EXAMPLE = "example/Example", SECONDS = 12;
-const FS = 200000, RATE = 25, SHOTS = 5, OFF = -168.7; // OFF: what the camera adds after raw counts per °C
-const LEAK = { u: 0.7, v: 0.3 }, BEARING = { u: 0.53, v: 0.68 }, MOTOR = { u: 0.29, v: 0.68, w: 0.17, h: 0.14 };
+const FS = 200000, RATE = 25, SHOTS = 25, OFF = -168.7; // OFF: what the camera adds after raw counts per °C
+const LEAK = { u: 0.7, v: 0.3 }, BEARING = { u: 0.53, v: 0.68 };
 export const INFO = { example: true, sample_rate: FS, map_rate: RATE, new_audio: false, band: [10000, 45000], heat_times: Array.from({ length: SECONDS * RATE }, (_, i) => i / RATE), camera_times: Array.from({ length: SECONDS * SHOTS }, (_, i) => i / SHOTS) };
 // What lies on it the first time. After that your own changes are kept.
 export const SESSION = () => ({
@@ -37,17 +37,10 @@ function sound() {
   return out;
 }
 
-const box = (u, v, at, w, h, soft = 0.006) => { const d = Math.max(Math.abs(u - at.u) - w, (Math.abs(v - at.v) - h) * 0.75); return 1 / (1 + Math.exp(d / soft * 2)); };
-function heat() {
-  const still = new Float32Array(TW * TH), cold = new Float32Array(TW * TH), warm = new Float32Array(TW * TH), r = noise(11), grain = Float32Array.from({ length: 65536 }, () => 0.06 * (r() + r()));
-  for (let y = 0, p = 0; y < TH; y++) for (let x = 0; x < TW; x++, p++) {
-    const u = (x + 0.5) / TW, v = (y + 0.5) / TH, to = (T, k) => { still[p] += (T - still[p]) * k; }, hub = 1 / (1 + Math.exp((Math.hypot(u - BEARING.u, (v - BEARING.v) * 0.75) - 0.05) / 0.003));
-    still[p] = 22.4 - 1.2 * v + 0.3 * Math.sin(5 * u);
-    to(17.8, box(u, v, { u: 0.5, v: 0.3 }, 0.6, 0.035)); to(17.4, box(u, v, LEAK, 0.026, 0.065)); // the pipe and its joint
-    to(27, box(u, v, { u: 0.63, v: 0.68 }, 0.16, 0.016)); // the shaft
-    to(36 + 0.8 * Math.sin(v * 190) - 14 * (u - MOTOR.u) ** 2 / 0.03, box(u, v, MOTOR, MOTOR.w, MOTOR.h)); to(30, hub);
-    cold[p] = -8.5 * near(u, v, { u: LEAK.u, v: LEAK.v + 0.02 }, 0.035); warm[p] = 22 * hub + 4 * near(u, v, BEARING, 0.08);
-  }
+const file = async name => { const r = await fetch(new URL(`./example/${name}`, import.meta.url)); if (!r.ok) throw new Error(`${name} is missing`); return r.arrayBuffer(); };
+async function heat() {
+  const r = noise(11), grain = Float32Array.from({ length: 65536 }, () => 0.06 * (r() + r())); // like the grain of a real heat camera
+  const all3 = Float32Array.from(new Int16Array(await file("heat.bin")), x => x / 100), [still, warm, cold] = [0, 1, 2].map(i => all3.subarray(i * TW * TH, (i + 1) * TW * TH)); // as it is, what the bearing adds, what the leak takes
   const all = SECONDS * RATE, out = new Uint8Array(all * TFRAME), view = new DataView(out.buffer);
   for (let i = 0, at = 0; i < all; i++, at += TFRAME) {
     const t = i / RATE, k = t < 2 ? 0 : t < 8.5 ? 1 - Math.exp((2 - t) / 1.6) : (1 - Math.exp(-6.5 / 1.6)) * Math.exp((8.5 - t) / 3), w = t < 4 ? 0 : 1 - Math.exp((4 - t) / 4), f = new Uint16Array(out.buffer, at, TW * TH);
@@ -59,26 +52,14 @@ function heat() {
   return out;
 }
 
-// The camera picture. Only the wheel turns, as a sign that time runs.
-function draw(g, W, H, t) {
-  const X = u => u * W, Y = v => v * H, shade = (y0, y1, ...c) => { const s = g.createLinearGradient(0, Y(y0), 0, Y(y1)); c.forEach((x, i) => s.addColorStop(i / (c.length - 1), x)); return s; };
-  const slab = (u, v, w, h, fill, r = 4) => { g.fillStyle = fill; g.beginPath(); g.roundRect(X(u - w), Y(v - h), X(2 * w), Y(2 * h), r); g.fill(); }, disc = (u, v, r, fill) => { g.fillStyle = fill; g.beginPath(); g.arc(X(u), Y(v), r * W, 0, 7); g.fill(); };
-  g.fillStyle = shade(0, 1, "#7d858a", "#656c70"); g.fillRect(0, 0, W, H);
-  g.strokeStyle = "rgba(0,0,0,.12)"; g.lineWidth = 2; g.beginPath(); for (const u of [0.25, 0.5, 0.75]) { g.moveTo(X(u), 0); g.lineTo(X(u), Y(0.84)); } g.stroke();
-  g.fillStyle = shade(0.84, 1, "#3e4447", "#4d5457"); g.fillRect(0, Y(0.84), W, H);
-  slab(0.5, 0.3, 0.6, 0.035, shade(0.265, 0.335, "#5c86a6", "#a9cbe0", "#41647e"), 0); slab(LEAK.u, LEAK.v, 0.026, 0.065, shade(0.235, 0.365, "#6f7f89", "#c6d1d7", "#4d5a62"));
-  for (const dv of [-0.048, 0.048]) for (const du of [-0.014, 0.014]) disc(LEAK.u + du, LEAK.v + dv, 0.005, "#333b40");
-  slab(0.45, 0.835, 0.4, 0.016, "#33393c", 2); slab(0.63, 0.68, 0.16, 0.016, shade(0.664, 0.696, "#8b9296", "#e2e6e8", "#6c7276"), 0);
-  slab(MOTOR.u, MOTOR.v, MOTOR.w, MOTOR.h, shade(0.54, 0.82, "#3f7a5c", "#5fa07c", "#2c5a43"), 10); g.fillStyle = "rgba(0,0,0,.22)"; for (let k = 0; k < 9; k++) g.fillRect(X(MOTOR.u - 0.14), Y(0.565 + k * 0.028), X(0.28), 3);
-  slab(MOTOR.u, 0.825, 0.12, 0.014, "#2c5a43", 2); slab(BEARING.u, 0.77, 0.03, 0.06, "#565e62", 2); disc(BEARING.u, BEARING.v, 0.05, "#7c868b"); disc(BEARING.u, BEARING.v, 0.034, "#4a5256"); disc(BEARING.u, BEARING.v, 0.016, "#d5dadd");
-  disc(0.8, 0.68, 0.085, "#2f3538"); disc(0.8, 0.68, 0.072, "#8a5a3c"); g.strokeStyle = "#2f3538"; g.lineWidth = 9; g.beginPath(); for (let k = 0; k < 5; k++) { const a = t * 5 + k * Math.PI * 0.4; g.moveTo(X(0.8), Y(0.68)); g.lineTo(X(0.8) + 0.075 * W * Math.cos(a), Y(0.68) + 0.075 * W * Math.sin(a)); } g.stroke(); disc(0.8, 0.68, 0.02, "#c9ced1");
-  g.fillStyle = "rgba(255,255,255,.85)"; g.font = `600 ${W / 36}px system-ui, sans-serif`; g.textBaseline = "alphabetic"; g.fillText("Example: computed, not measured", X(0.025), Y(0.965));
-}
+// The camera picture: the film holds one sixth of a turn of the wheel, which has six spokes, so it can go on and on.
 async function camera() {
-  const c = document.createElement("canvas"), g = c.getContext("2d"), parts = [];
-  c.width = 640; c.height = 480;
-  for (const t of INFO.camera_times) { draw(g, c.width, c.height, t); parts.push(await new Promise(r => c.toBlob(r, "image/jpeg", 0.85))); }
-  return new Uint8Array(await new Blob(parts).arrayBuffer());
+  const turn = new Uint8Array(await file("film.mjpeg")), starts = [], parts = [];
+  for (let i = 0; i + 2 < turn.length; i++) if (turn[i] === 0xff && turn[i + 1] === 0xd8 && turn[i + 2] === 0xff) starts.push(i);
+  for (let i = 0; i < INFO.camera_times.length; i++) { const k = i % starts.length; parts.push(turn.subarray(starts[k], starts[k + 1])); }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
 }
 
 export const example = async part => part === "info" ? new TextEncoder().encode(JSON.stringify(INFO)) : { sound, thermal: heat, video: camera }[part]();

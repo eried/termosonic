@@ -8,27 +8,31 @@ Installed program for Windows: see [BUILD.md](BUILD.md). From source: `python to
 ## Works
 
 Tested on Windows with recordings. Live was tested with both devices before the tools below existed; since then only with
-recordings played back as if live. Other cameras and microphones through New recording: UNVERIFIED.
+recordings played back as if live. Other cameras and microphones: UNVERIFIED.
 
 | Area | What it does |
 |---|---|
-| Example | Built in, last in the list of recordings. A hissing pipe and a knocking bearing, 12 s. Computed, not measured, and it says so in the picture and in the report |
+| Example | Built in, last in the list of recordings, and open at the very first start. Can be hidden, and comes back under UI, Settings. Every recording in the list has a small picture: from its camera, or else drawn from its heat, its sound places or the line of its microphone. A pump room with a hissing pipe joint and a knocking bearing, 12 s. `tools/example` renders its pictures. Computed, not measured, and it says so in the picture and in the report |
 | Wall | Camera picture with sound (blue) and heat (warm) as a 3D relief, with lines 3 dB or 1 °C apart |
 | Wave (the floor) | The last 8 s as a landscape. Sound: level by frequency. Heat: hottest pixel of every column |
-| Views | Drag to turn, pinch or scroll to zoom, double tap to go closer. Front: positions are exact. 3D: picture and wave. Top: the wave from above, like a map. Keys 1, 2 and 3 |
+| Views | Drag to turn, pinch or scroll to zoom, double tap to go closer. Front: positions are exact. Iso: picture and wave. Top: the wave from above, like a map. Keys 1, 2 and 3 |
 | Sound, Mix, Heat | Tap a word, or drag from one to the other: only sound, both in full, only heat, or anything between. It rests softly at the three words. The nearer side is measured; in the middle that is heat, marks also give the sound, and both time lines show. While both are seen, both colour scales show. While you listen, the sound gets fainter towards heat, down to nothing. With one device only its own word can be chosen. Keys: X, Y, comma and full stop |
 | Moments | Labels on the time line: hottest, coldest, loudest, loud, alarms, notes. Tap one to go there, or step through them. Key H goes close |
 | Analyse | Sound: loudest, longest, repeating. Heat: hottest, coldest, warmed first, warmed fastest, cooled fastest. Or all places, or only those both loud and warm. Says what is doubtful |
 | Measure | Points, lines, boxes and circles. Each measures heat and sound at the same place, with highest, lowest, average. The table also says how much of the time the loudest place was inside each one. Boxes can follow a thing |
-| Alarm | Hotter, colder, or sound above the rest. All are watched at once, whichever layer is in front. Red on the time line, with a beep |
+| Alarm | Hotter, colder, or sound above the rest. With only a microphone: above the last 10 s. While live it can record by itself: from a few seconds before until 5 s after the alarm, at most 10 recordings until somebody looks. All are watched at once, whichever layer is in front. Red on the time line, with a beep |
 | Layers | Camera and floor and how strongly they are seen, only a temperature range, only what differs from usual, only inside shapes, sharpen, compare with a moment or with an earlier recording. Highest or lowest so far: every place keeps its value from the start, so at the end the whole recording is one picture. Marks and graphs still measure the moment |
 | Colours | 60 palettes and your own, two palettes at once, steps. Lock: same colours in every recording |
 | Graphs | Over time, the difference of two marks, flat picture, table, along a line, share of each value. Each can be its own window |
-| Video | A mode, at the upper right. Suggest a video, or swing around one moment: a clip that can run round and round. Keyframes for time, view, layers and the way from sound to heat, captions, graph, scale. Saves MP4, also each layer alone, with the sound made audible |
-| Edit | A mode, at the upper right. Every stream on a line of its own: videos, heat, sound camera, microphones. Add sound or video files, or drop them on the window. Move, trim, split, leave out, hide, choose which sound is heard. Files stay as they are. See below |
+| Video | A mode, in the list at the upper right. Presets: suggested, swing around one moment (a clip that can run round and round), slow motion, sound to heat, whole recording, empty. Output: what is shown, the shape, saving. Keyframes for time, view, layers and the way from sound to heat, captions, graph, scale. Saves MP4, also each layer alone, with the sound made audible |
+| Track editor | A mode, in the list at the upper right. Every stream on a line of its own: videos, heat, sound camera, microphones. Add sound or video files, or drop them on the window. Move, trim, split, leave out, hide, choose which sound is heard. Files stay as they are. See below |
+| Sizes | The grey handle over the play button makes the time line or the tracks higher. Double click: as at first. Graph windows are pulled at their lower right corner |
 | Trim | Two handles under the time line. Playing, saving, graphs and labels keep to the part between them. Nothing is deleted. Double click a handle: all of it again |
-| Alignment | Heat, camera and sound, each by hand: move, resize, turn, or pull each corner. Automatic: heat from something warm that moves, a video from what another video shows. Then OK or Cancel. Holds for one distance only |
-| Record | New recording, behind the name of the recording. Choose a sound camera, a heat camera, any camera of the PC and up to four microphones. At least one of sound camera, heat camera or microphone. Up to 60 s on one clock. Known so far: Fotric TD2 Geek and HIKMICRO Mini2 V2 |
+| Alignment | Heat, camera and sound, each by hand: move, resize, turn, or pull each corner. Automatic: heat from something warm that moves, a video from what another video shows. Then OK or Cancel. In Live, heat can be moved by hand, and the recording keeps that place. Holds for one distance only |
+| A busy device | When a camera or microphone gives nothing, most likely because another app has it, a screen says so, with Try again |
+| Live | The button beside Play, or behind the name of the recording. A bar opens instead of the buttons below, with the live picture above it: choose a camera, up to four microphones, a sound camera, a heat camera. One of them is enough. If one does not work, its name is shown and the others go on. It ends by itself after 10 minutes, or after 2 hours while an alarm waits. What was open comes back when you close the bar |
+| Record | In the same bar. Keeps up to 60 s on one clock, from now on or also the last 10, 30 or 60 s. Those wait only in memory, about 5 MB for each second with all devices. Nothing is written before Record is pressed. Known so far: Fotric TD2 Geek and HIKMICRO Mini2 V2 |
+| Compare two | A mode, in the list at the upper right. A second recording with the same angle, one colour scale, the same measuring places and one time. A slider goes from the first to the second (C jumps between them). Between its ends both are seen: faded into each other, cut by a line that can be dragged, or side by side. Every measuring place then shows both values and the difference. The second can be moved in time alone. The table shows the difference. Each camera can be 2 °C off, and loudness only compares from the same distance |
 | Report | What stands out with a close picture of each place, measurements, graphs, how far to trust them. Print it or save it as PDF |
 | Save | All in one place, behind the name of the recording. Picture, values over time of heat and sound as CSV, all frames for MATLAB, pictures for a 3D model |
 | Undo, redo | Buttons beside the name, or Ctrl+Z and Ctrl+Y. For shapes, alignment, notes, edit and video |
@@ -52,7 +56,7 @@ let go there. Nothing is only in the ring.
 
 Checked 2026-12-20 with mouse input in Edge on Windows. Touch is UNVERIFIED.
 
-## Edit: more sound and video
+## Track editor: more sound and video
 
 - Add a file: `.wav`, `.mp3`, `.m4a`, `.mp4`, `.mov`, `.webm` and whatever else the browser can read. The app keeps it beside the recording as
   `NAME.a1.wav` (one channel, 48 kHz) or `NAME.v1.mjpeg` (up to 1280 pixels, 30 per second). At most 3 minutes around the recording.
@@ -68,9 +72,9 @@ Tested 2026-12-20 with a video cut out of a recording, cropped, brightened and s
 
 Press the name of the recording, then Whole recording: sound, heat, camera and everything you added, as one .zip (30 s is about 107 MB). Open files reads it again, on another PC or in the Android app.
 
-## Style
+## UI
 
-Style, at the lower left. Eight presets, and every part of them can be changed: colours, panels, corners, size, lettering, icons for each tool, name and program icon. The app stays visible and changes at once. Ctrl+Z takes back each step, Reset goes back to the first look. Own styles can be saved, exported to a file and imported. See `docs/design/LOOK.md`.
+UI, at the lower left. Eight presets. Settings: hide or show the example, which camera, heat camera, sound camera and microphone Live takes first (the one chosen last goes on top), and Reset all settings. A reset keeps your recordings, what you drew in them, your own presets and the alignment, and Undo brings the settings back. Under Advanced, parts of them can be changed: colours, panels, corners, size, lettering, thickness and ends of the icon lines. The choice is kept for the next start. The app stays visible and changes at once. Ctrl+Z takes back each step, Reset goes back to the first look. Own presets can be saved, exported to a file and imported.
 
 The time line shows icons: a speaker for loud, one with more lines for the loudest, a thermometer for hottest and coldest. The
 value shows on hover or after a tap.
@@ -155,8 +159,10 @@ Tested with a recording that was moved by 4 pixels and made 2.5 °C warmer in on
 
 ## Next
 
-1. The installed program on Mac and Linux.
-2. Look live first, then keep the last minute.
+1. Recording on a Mac, tried with the devices.
+2. The heat camera on a phone, tried with the device.
+3. The place of a separate microphone, marked on the picture.
+4. The installed program on Linux.
 
 Not to be built: fault names or health scores, leak size, fever check, invented heat detail, absolute dB without a reference.
 
@@ -165,8 +171,9 @@ Not to be built: fault names or health scores, leak size, fever check, invented 
 | Where | Replay | Record |
 |---|---|---|
 | Windows | Yes, installed program or browser | Yes, needs ffmpeg |
-| Mac, Linux | Same page, UNVERIFIED | No: the part that talks to the devices is written for Windows |
-| Android | App for replay, see `docs/ANDROID.md`. Tried on an emulator only | Recording over USB, UNVERIFIED, only with someone beside the devices |
+| Mac | Yes, started on a Mac mini M1 | The same code as on Windows, with ffmpeg's names for a Mac. UNVERIFIED. The Fotric also needs FTDI's D2XX library there |
+| Linux | Same page, UNVERIFIED | No |
+| Android | Yes, see `docs/ANDROID.md` | The phone's camera and microphone: tried on an emulator. The heat camera over USB: UNVERIFIED, only with someone beside it |
 | iPhone | Same page, UNVERIFIED | No (no WebUSB in Safari, UNVERIFIED) |
 
 Test recording without a device:

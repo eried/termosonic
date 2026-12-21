@@ -1,7 +1,7 @@
 {
   "name": "stethotherm",
   "productName": "Termosonic",
-  "version": "0.8.0",
+  "version": "0.9.9",
   "description": "See heat and sound together: record, replay, measure",
   "author": "Termosonic contributors",
   "license": "Apache-2.0",
@@ -41,7 +41,11 @@
       "category": "public.app-category.utilities",
       "identity": "-",
       "hardenedRuntime": false,
-      "timestamp": "none"
+      "timestamp": "none",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Termosonic shows and records the cameras that you choose.",
+        "NSMicrophoneUsageDescription": "Termosonic shows and records the microphones that you choose."
+      }
     },
     "linux": {
       "target": "AppImage",

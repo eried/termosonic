@@ -55,24 +55,37 @@ export class SoundStream {
   }
 
   get time() { return this.n / this.fs; }
+  drop(seconds) { shorten(this, seconds); }
+}
+// Forgets the first seconds, so that a live picture can go on for ever.
+function shorten(s, seconds) {
+  const k = Math.round(seconds * s.fs), m = s.mapTime.filter(t => t <= seconds + 1e-6).length;
+  for (const x of new Set([s.mic, s.aimed])) x.copyWithin(0, k, s.n);
+  s.n -= k;
+  for (const l of [s.maps, s.peak, s.contrast, s.mapTime, s.over || []]) l.splice(0, m);
+  s.mapTime.forEach((t, i) => { s.mapTime[i] = t - seconds; });
 }
 
 // A microphone alone, in the form of a sound camera that never finds a place: its maps are empty. x: -32768 to 32767.
 const EMPTY = new Float32Array(CELLS);
 export class MicStream {
-  constructor(fs, max) { Object.assign(this, { fs, alone: true, mic: new Float32Array(max), n: 0, maps: [], peak: [], contrast: [], mapTime: [], gaps: 0, bad: 0, odd: null }); this.aimed = this.mic; }
+  constructor(fs, max) { Object.assign(this, { fs, alone: true, mic: new Float32Array(max), n: 0, maps: [], peak: [], contrast: [], over: [], mapTime: [], gaps: 0, bad: 0, odd: null }); this.aimed = this.mic; }
   add(x) {
     const step = Math.round(this.fs / 25), m = Math.min(x.length, this.mic.length - this.n);
     this.mic.set(x.subarray(0, m), this.n); this.n += m;
     while ((this.maps.length + 1) * step <= this.n) {
       let s = 0; for (let i = this.maps.length * step + 1; i < (this.maps.length + 1) * step; i++) { const d = this.mic[i] - this.mic[i - 1]; s += d * d; } // high sound counts more, as with a sound camera
-      this.maps.push(EMPTY); this.peak.push(s / step); this.contrast.push(0); this.mapTime.push(this.maps.length * step / this.fs);
+      const usual = this.peak.length < 25 ? 0 : median(this.peak.slice(-250)); // of the last 10 s: without places, a sound can only stand out in time
+      this.maps.push(EMPTY); this.peak.push(s / step); this.contrast.push(0); this.over.push(s > 0 && usual > 0 ? 10 * Math.log10(s / step / usual) : 0); this.mapTime.push(this.maps.length * step / this.fs);
     }
   }
   feed(b) { const v = new DataView(b.buffer, b.byteOffset, b.byteLength), x = new Float32Array(b.length >> 1); for (let i = 0; i < x.length; i++) x[i] = v.getInt16(2 * i, true); this.add(x); }
   get time() { return this.n / this.fs; }
+  drop(seconds) { shorten(this, seconds); }
 }
 export function micSound(x, fs) { const s = new MicStream(fs, x.length); s.add(x); return s; }
+// Only a camera: silence takes the place of the sound, so that there is a time line. `none` tells that nothing was heard.
+export function noSound(fs, seconds) { return Object.assign(new MicStream(fs, Math.ceil(seconds * fs)), { none: true, until(t) { const n = Math.round(t * fs) - this.n; if (n > 0) this.add(new Float32Array(n)); return this; } }); }
 
 export function decodeSound(b, info) {
   const s = new SoundStream(info, Math.ceil(b.length / 1604) * PAIRS);
@@ -178,6 +191,12 @@ export class HeatStream {
 
   // view: bytes with the raw picture at `at` and the camera's summary at `summary`. t: seconds.
   push(view, at, summary, t) { const f = this.read(view, at, summary, t); this.settle(f, this.frames.length, this.frames.length - AROUND, this.frames.length); }
+
+  drop(seconds) { // as with sound
+    const m = this.times.filter(t => t < seconds).length;
+    for (const l of [this.frames, this.frozen, this.range, this.times, this.shift, this.ends, this.marks]) l.splice(0, m);
+    this.times.forEach((t, i) => { this.times[i] = t - seconds; });
+  }
 
   read(view, at, summary, t) {
     const f = new Uint16Array(TW * TH), before = this.raw;

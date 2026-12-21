@@ -8,6 +8,7 @@ import { join } from "node:path";
 import * as a from "../web/analysis.js";
 import * as x from "../web/mix.js";
 import * as p from "../web/palettes.js";
+import * as D from "../web/decode.js";
 import { mp4 } from "../web/mp4.js";
 import { stateAt, mixPose, filmLength, seenFrom } from "../web/film.js";
 import { FOV, middle, needs } from "../web/fit.js";
@@ -208,4 +209,12 @@ test("the whole scene fits: the camera stands far enough, in every shape and all
     }
   }
   assert.ok(needs({ look: at, from: [0, 0, 1] }, 9 / 16) > needs({ look: at, from: [0, 0, 1] }, 16 / 9));
+});
+
+test("with only a microphone a sound stands out against the seconds before it", () => {
+  const fs = 48000, x = Float32Array.from({ length: 6 * fs }, (_, i) => Math.sin(i * 0.3) * (i >= 4 * fs && i < 4.5 * fs ? 0.5 : 0.05)), s = D.micSound(x, fs), at = t => s.over[Math.round(t * 25)];
+  assert.ok(Math.abs(at(3)) < 0.5, `steady: ${at(3)}`);
+  assert.ok(Math.abs(at(4.2) - 20) < 0.5, `ten times louder is 20 dB: ${at(4.2)}`);
+  assert.equal(s.over[3], 0, "too early to know what is usual");
+  assert.ok(D.micSound(new Float32Array(fs * 2), fs).over.every(v => v === 0), "silence is no alarm");
 });

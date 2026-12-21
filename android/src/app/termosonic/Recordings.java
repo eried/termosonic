@@ -95,8 +95,12 @@ final class Recordings {
     }
 
     private static boolean describesSound(File info) {
+        return told(info, "sample_rate");
+    }
+
+    private static boolean told(File info, String what) {
         try {
-            return info != null && new JSONObject(read(info)).has("sample_rate");
+            return info != null && new JSONObject(read(info)).has(what);
         } catch (IOException | JSONException e) {
             return false;
         }
@@ -106,12 +110,24 @@ final class Recordings {
         return new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
     }
 
-    /** The file that gives a recording its length. A microphone can do it, if it was recorded on the PC. */
+    /** The file that gives a recording its length. A microphone can do it, or the film, if it was recorded on the PC. */
     private static File main(Map<String, File> files) {
         if (files.containsKey("sound")) return files.get("sound");
         if (files.containsKey("thermal")) return files.get("thermal");
         if (files.containsKey("info")) for (Map.Entry<String, File> x : files.entrySet()) if (x.getKey().startsWith("a")) return x.getValue();
+        if (files.containsKey("video") && told(files.get("info"), "recorded_with")) return files.get("video");
         return null;
+    }
+
+    private static double seconds(Map<String, File> files, File main) {
+        if (main == files.get("sound")) return main.length() / 1680000.0;
+        if (main == files.get("thermal")) return main.length() / (THERMAL_FRAME * 25.0);
+        if (main != files.get("video")) return main.length() / 96000.0;
+        try {
+            return new JSONObject(read(files.get("info"))).optDouble("seconds", 0);
+        } catch (IOException | JSONException e) {
+            return 0;
+        }
     }
 
     synchronized String all() throws JSONException {
@@ -120,7 +136,7 @@ final class Recordings {
         for (Map.Entry<String, Map<String, File>> x : find().entrySet()) {
             File main = main(x.getValue());
             items.add(new JSONObject().put("name", x.getKey()).put("parts", new JSONArray(x.getValue().keySet()))
-                .put("seconds", main.length() / (x.getValue().containsKey("sound") ? 1680000.0 : x.getValue().containsKey("thermal") ? THERMAL_FRAME * 25.0 : 96000.0))
+                .put("seconds", seconds(x.getValue(), main))
                 .put("date", date.format(new Date(main.lastModified()))));
         }
         items.sort((a, b) -> b.optString("date").compareTo(a.optString("date")));
@@ -194,10 +210,34 @@ final class Recordings {
         return f != null && !f.equals(main(files)) && f.delete();
     }
 
-    /** One camera picture for the list. */
+    /** What picture() gives: a camera picture, or a piece that the page draws (web/thumb.js). */
+    synchronized String pictureKind(String name) {
+        Map<String, File> files = find().get(name);
+        return files == null || files.containsKey("video") ? "image/jpeg" : "application/x-" + (files.containsKey("thermal") ? "heat" : files.containsKey("sound") ? "map" : "wave");
+    }
+
+    private byte[] piece(String name) throws IOException {
+        Map<String, File> files;
+        synchronized (this) { files = find().get(name); }
+        if (files == null) return null;
+        File heat = files.get("thermal"), from = heat != null ? heat : main(files);
+        try (RandomAccessFile f = new RandomAccessFile(from, "r")) {
+            long size = f.length();
+            byte[] b;
+            if (heat != null) { b = new byte[2 * 256 * 192]; f.seek(size / THERMAL_FRAME / 2 * THERMAL_FRAME); f.readFully(b); }
+            else if (files.containsKey("sound")) { b = new byte[(int) Math.min(300000, size)]; f.seek(Math.max(0, (size - b.length) / 2)); f.readFully(b); }
+            else { // short pieces from start to end
+                b = new byte[44 * 1024];
+                for (int k = 0; k < 44; k++) { f.seek(44 + (size - 44) * k / 44 / 2 * 2); f.read(b, k * 1024, 1024); }
+            }
+            return b;
+        }
+    }
+
+    /** One camera picture for the list, or a piece from the middle of a recording without a camera. */
     byte[] picture(String name) throws IOException {
         File video = part(name, "video");
-        if (video == null) return null;
+        if (video == null) return piece(name);
         byte[] b;
         try (RandomAccessFile f = new RandomAccessFile(video, "r")) {
             long from = Math.max(0, f.length() / 2 - 500000);
@@ -240,6 +280,19 @@ final class Recordings {
             }
         }
         return got;
+    }
+
+    /** Where a new recording goes, without its ending. Its files end in .part until it is finished. */
+    synchronized File fresh(String name) throws IOException {
+        File raw = new File(new File(folder, "live"), "raw");
+        if (!raw.isDirectory() && !raw.mkdirs()) throw new IOException("the phone did not let a folder be made");
+        File base = new File(raw, name);
+        for (int i = 2; new File(base.getPath() + ".json").exists(); i++) base = new File(raw, name + "-" + i);
+        return base;
+    }
+
+    synchronized void finished(File base, List<String> endings) throws IOException {
+        for (String e : endings) if (!new File(base.getPath() + e + ".part").renameTo(new File(base.getPath() + e))) throw new IOException("the phone did not let " + base.getName() + " be written");
     }
 
     private void store(InputStream in, String group, String name, long time, long[] bytes, Progress progress) throws IOException {

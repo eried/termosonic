@@ -1,16 +1,13 @@
+import "./beside.js"; // first: the copy for comparing keeps nothing
 // The chosen look: puts it on the page, keeps it, and the panel to change it. What a look is stands in looks.js.
-import { ACCENTS, CHOICES, FIRST, FONTS, ICONS, MARKS, NAME, PRESETS, TOOLS, TONES, classes, clean, colours, family, fromFile, iconPath, mark, same, toFile, variables } from "./looks.js";
+import { ACCENTS, CHOICES, FIRST, FONTS, ICONS, NAME, PRESETS, TONES, classes, clean, colours, family, fromFile, mark, same, toFile, variables } from "./looks.js";
 
-import { phone, saveFile } from "./phone.js";
+import { phone, saveFile, why } from "./phone.js";
+import { exampleHidden, firstOf, raise, forget } from "./settings.js"; // before anything here reads what was kept: a reset happens in it
 
 const $ = id => document.getElementById(id);
 const load = (key, other) => { try { return JSON.parse(localStorage.getItem(key)) ?? other; } catch { return other; } };
 const store = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* private window: lasts until it closes */ } };
-if (load("mark", "") !== FIRST.logo) { // the program got a new icon: a look kept from before wears it too, once
-  const was = load("look", null);
-  if (was) store("look", { ...was, logo: FIRST.logo, plate: FIRST.plate });
-  store("mark", FIRST.logo);
-}
 if (!load("named", false)) { // the tools got room for their names: a look kept from before shows them too, once
   const was = load("look", null);
   if (was) store("look", { ...was, labels: "yes" });
@@ -25,7 +22,7 @@ export function dress(doc = document) { // also for graphs in windows of their o
   const root = doc.documentElement;
   for (const [k, v] of Object.entries(variables(look))) root.style.setProperty(k, v);
   root.style.colorScheme = colours(look).day ? "light" : "dark";
-  doc.body.classList.remove(...[...doc.body.classList].filter(c => /^(panel|chosen|names|word)-/.test(c)));
+  doc.body.classList.remove(...[...doc.body.classList].filter(c => /^(panel|chosen|names)-/.test(c)));
   doc.body.classList.add(...classes(look));
 }
 function wear() {
@@ -34,8 +31,8 @@ function wear() {
   document.querySelector("meta[name=theme-color]").content = look.panel === "dock" ? c.pane : c.page; // the installed program colours the window's buttons after it
   $("mark").innerHTML = mark(look, 30);
   $("word").replaceChildren(...NAME.map(t => { const b = document.createElement("b"); b.textContent = t; return b; })); $("word").ariaLabel = NAME.join("");
-  for (const k in ICONS) $("i-" + k).innerHTML = `<path d="${iconPath(look, k)}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`;
-  document.querySelector("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(mark({ ...look, plate: look.plate === "none" ? "dark" : look.plate }, 64));
+  for (const k in ICONS) $("i-" + k).innerHTML = `<path d="${ICONS[k]}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>`;
+  document.querySelector("link[rel=icon]").href = "data:image/svg+xml," + encodeURIComponent(mark(look, 64));
   document.fonts.load(`600 15px ${family(look.font)}`).then(() => listeners.forEach(f => f()));
   listeners.forEach(f => f());
 }
@@ -81,7 +78,7 @@ function ready(l, key, gone) {
   if (gone) { const x = el("button", { className: "gone", ariaLabel: `Delete ${l.name}`, title: "Delete", onclick: gone }); x.innerHTML = '<svg><use href="#i-close"/></svg>'; d.append(x); }
   return d;
 }
-let say = () => {}, opened = new Set(["Colours"]);
+let say = () => {}, more = {}, opened = new Set();
 const section = (title, ...inside) => { const d = el("details", { open: opened.has(title) }, el("summary", { textContent: title }), ...inside); d.ontoggle = () => { opened[d.open ? "add" : "delete"](title); }; return d; };
 const keepOwn = () => store("looks", own);
 
@@ -89,54 +86,61 @@ function draw() {
   const host = $("looks"), focus = document.activeElement?.dataset?.k;
   if (host.hidden) return;
   if (moving) return; // the slider under the finger must stay the same one
-  const top = host.scrollTop, reset = chip("reset", "Reset", null, () => { change(FIRST); say("Style reset.", "", ["Undo", stepBack]); });
+  const top = host.scrollTop, reset = chip("reset", "Reset", null, () => { change(FIRST); say("Back to the first preset.", "", ["Undo", stepBack]); });
   reset.disabled = same(look, FIRST);
-  const free = Object.values(PRESETS).some(p => p.name === look.name) ? "My style" : look.name, name = el("input", { id: "l-name", type: "text", maxLength: 30, value: free, ariaLabel: "Name of this style" });
+  const free = Object.values(PRESETS).some(p => p.name === look.name) ? "My preset" : look.name, name = el("input", { id: "l-name", type: "text", maxLength: 30, value: free, ariaLabel: "Name of this preset" });
   name.dataset.k = "name"; name.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") keep.click(); if (e.key === "Escape") close(); };
   const keep = chip("keep", "Save", null, () => {
-    const l = clean({ ...look, name: name.value || "My style" }), at = own.findIndex(x => x.name === l.name);
+    const l = clean({ ...look, name: name.value || "My preset" }), at = own.findIndex(x => x.name === l.name);
     if (at < 0) own.push(l); else own[at] = l;
     look = l; store("look", look); keepOwn(); draw(); say(`Saved as ${l.name}.`, "good");
   });
   keep.classList.add("main");
   const file = el("input", { type: "file", accept: ".json,application/json", hidden: true, onchange: async () => { const f = file.files[0]; file.value = ""; if (f) bring(await f.text()); } });
-  const tools = Object.entries(TOOLS).map(([k, t]) => el("div", { className: "tool", role: "group", ariaLabel: `Icon for ${t}` }, t, el("div", { className: "row" }, ...Object.entries(ICONS[k]).map(([v, [n, d]]) => {
-    const b = chip(`icon-${k}-${v}`, "", iconPath(look, k) === d, () => change({ ...look, icons: { ...look.icons, [k]: v } }), `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`);
-    b.ariaLabel = b.title = n; return b;
-  }))));
-  const marks = group("Icon of the program", ...Object.entries(MARKS).map(([k, [n]]) => { const b = chip(`logo-${k}`, "", look.logo === k, set("logo", k), mark({ ...look, logo: k, plate: look.plate === "none" ? "dark" : look.plate }, 38)); b.ariaLabel = b.title = n; return b; }));
-  marks[1].classList.add("marks");
   host.replaceChildren(
     el("h3", {}, "Presets", reset), el("div", { className: "ready" }, ...Object.entries(PRESETS).map(([k, l]) => ready(l, "p-" + k))),
-    ...(own.length ? [el("h3", { textContent: "My styles" }), el("div", { className: "ready" }, ...own.map((l, i) => ready(l, "o-" + i, () => { const [was] = own.splice(i, 1); keepOwn(); draw(); say(`${was.name} deleted.`, "", ["Undo", () => { own.splice(i, 0, was); keepOwn(); draw(); }]); })))] : []),
-    el("h3", { textContent: "Keep and share" }), el("div", { className: "row" }, name, keep),
+    ...(own.length ? [el("h3", { textContent: "My presets" }), el("div", { className: "ready" }, ...own.map((l, i) => ready(l, "o-" + i, () => { const [was] = own.splice(i, 1); keepOwn(); draw(); say(`${was.name} deleted.`, "", ["Undo", () => { own.splice(i, 0, was); keepOwn(); draw(); }]); })))] : []),
+    section("Advanced", el("div", { className: "row" }, name, keep),
     el("div", { className: "row", style: "margin:8px 0 18px" }, chip("export", "Export to a file", null, () => {
       const l = { ...look, name: name.value || look.name }, file = `${l.name.replace(/[^\p{L}\p{N}-]+/gu, "_")}.style.json`;
-      saveFile(new Blob([toFile(l)], { type: "application/json" }), file).then(place => say(place ? `Style saved in ${place}.` : "Style exported.", "good", place ? ["Share", () => phone.share()] : null), e => say(`Could not save: ${e.message}`, "bad"));
+      saveFile(new Blob([toFile(l)], { type: "application/json" }), file).then(place => say(place ? `Saved in ${place}.` : "Exported.", "good", place ? ["Share", () => phone.share()] : null), e => say(why(e), "bad"));
     }), chip("import", "Import a file", null, () => file.click()), file),
     section("Colours", ...group("Background", ...Object.entries(TONES).map(([k, t]) => chip(`tone-${k}`, t[0], look.tone === k, set("tone", k), dot(t[2]))), ownColour("tone", look.tone === "own")),
-      ...group("Accent, for the one thing that matters", ...Object.entries(ACCENTS).map(([k, t]) => chip(`accent-${k}`, t[0], look.accent === k, set("accent", k), dot(t[1]))), ownColour("accent", look.accent === "own"))),
+      ...group("Accent", ...Object.entries(ACCENTS).map(([k, t]) => chip(`accent-${k}`, t[0], look.accent === k, set("accent", k), dot(t[1]))), ownColour("accent", look.accent === "own"))),
     section("Panels and buttons", ...pick("Panels", "panel"), ...(look.panel === "glass" ? [slide("See through", "clear", 0, 80, 1, " %")] : []), slide("Round corners", "corner", 0, 23, 1, " px"), ...pick("The chosen button", "sel"), ...pick("Size", "size")),
     section("Lettering", ...group("Letters", ...Object.entries(FONTS).map(([k, t]) => { const b = chip(`font-${k}`, k === "system" ? "As the system" : k === "easy" ? "Atkinson, easy to read" : t, look.font === k, set("font", k)); b.style.fontFamily = family(k); return b; })), ...pick("Values on the picture", "read")),
-    section("Icons", slide("Thickness", "line", 1, 2.6, 0.1), ...pick("Line ends", "ends"), ...pick("Names of the tools", "labels"), el("p", { textContent: "Choose each one" }), ...tools),
-    section("Name and program icon", ...pick("Name in the corner", "word"), ...marks, ...pick("Colour of the icon", "paint"), ...pick("Behind the icon", "plate")));
+    section("Icons", slide("Thickness", "line", 1, 2.6, 0.1), ...pick("Line ends", "ends"), ...pick("Names of the tools", "labels"))),
+    section("Settings", ...group("Example", chip("example-yes", "In the list", !exampleHidden(), () => more.example(false)), chip("example-no", "Hidden", exampleHidden(), () => more.example(true))),
+      ...devices(),
+      el("div", { className: "row", style: "margin-top:18px" }, chip("reset-all", "Reset all settings", null, () => more.reset()))));
   host.scrollTop = top;
   if (focus) host.querySelector(`[data-k="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+}
+// Which camera and microphone come first in Live.
+const KINDS = { camera: "Camera", heat: "Heat camera", sound: "Sound camera", mic: "Microphone" };
+function devices() {
+  const all = Object.entries(KINDS).filter(([k]) => firstOf(k).length);
+  return [el("h4", { textContent: "Used first in Live" }), ...(all.length ? all.flatMap(([k, title]) => [el("div", { className: "first-of", textContent: title }), ...firstOf(k).map((n, i) => {
+    const up = el("button", { className: "round", ariaLabel: `${n} first`, title: "Earlier", disabled: !i, onclick: () => { raise(k, n); draw(); } }), x = el("button", { className: "round", ariaLabel: `Forget ${n}`, title: "Forget", onclick: () => { forget(k, n); draw(); } });
+    up.innerHTML = '<svg aria-hidden="true"><path d="M12 18V6M7 11l5-5 5 5" fill="none" stroke="currentColor" stroke-width="var(--stroke, 1.8)" stroke-linecap="round" stroke-linejoin="round"/></svg>'; x.innerHTML = '<svg aria-hidden="true"><use href="#i-close"/></svg>';
+    up.dataset.k = `up-${k}-${n}`; x.dataset.k = `x-${k}-${n}`;
+    return el("div", { className: "first" }, el("span", { textContent: n }), up, x);
+  })]) : [el("p", { className: "note", textContent: "Empty until Live has found a device." })])];
 }
 function bring(text) {
   try { const l = fromFile(text), at = own.findIndex(x => x.name === l.name); if (at < 0) own.push(l); else if (!same(own[at], l)) { l.name = `${l.name.slice(0, 26)} 2`; own.push(l); } keepOwn(); change(l); say(`${l.name} imported.`, "good"); } catch (e) { say(e.message, "bad"); }
 }
 let close = () => {};
 export const showStyle = () => { moving = false; draw(); }; // when its panel opens
-// tell(text, kind, [button, action]) shows a short message. shut closes the panel.
-export function startStyle(tell, shut) {
-  say = tell; close = shut;
+// tell(text, kind, [button, action]) shows a short message. shut closes the panel. acts: example(hide) and reset().
+export function startStyle(tell, shut, acts) {
+  say = tell; close = shut; more = acts;
   $("looks").addEventListener("keydown", e => { if (e.key === "Escape") close(); if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.target.matches("input:not([type=range]):not([type=checkbox])")) { e.preventDefault(); e.stopPropagation(); stepBack(); } if (!(e.ctrlKey || e.metaKey)) e.stopPropagation(); }); // letters typed here are not the keys of the app
   $("looks").addEventListener("pointerup", () => { if (moving) { moving = false; draw(); } });
   $("looks").addEventListener("change", e => { if (e.target.id !== "l-name") { moving = false; draw(); } });
   const isFile = e => e.dataTransfer?.types.includes("Files");
   addEventListener("dragover", e => { if (isFile(e)) { e.preventDefault(); document.body.classList.add("dropping"); } });
   addEventListener("dragleave", e => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
-  addEventListener("drop", async e => { if (!isFile(e)) return; e.preventDefault(); document.body.classList.remove("dropping"); const f = e.dataTransfer.files[0]; if (f) { if (f.size > 1e5) say("This file is not a style.", "bad"); else bring(await f.text()); } });
+  addEventListener("drop", async e => { if (!isFile(e)) return; e.preventDefault(); document.body.classList.remove("dropping"); const f = e.dataTransfer.files[0]; if (f) { if (f.size > 1e5) say("This file is not a look.", "bad"); else bring(await f.text()); } });
 }
 wear();

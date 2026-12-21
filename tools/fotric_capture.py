@@ -36,9 +36,9 @@ class Link:
     def __init__(self, dll=None, clock=time.monotonic):
         if dll is None:
             try:
-                dll = ct.WinDLL("ftd2xx.dll")
+                dll = ct.WinDLL("ftd2xx.dll") if sys.platform == "win32" else ct.CDLL("libftd2xx.dylib" if sys.platform == "darwin" else "libftd2xx.so")
             except OSError:
-                raise RuntimeError("the sound camera needs FTDI's D2XX driver, which is not installed on this PC.") from None
+                raise RuntimeError("the sound camera needs FTDI's D2XX driver, which is not installed on this computer.") from None
         self._f, self.clock, self.h = {n: getattr(dll, n) for n in ALLOWED}, clock, ct.c_void_p()
         self.buf = bytearray()
 
@@ -48,12 +48,12 @@ class Link:
             raise OSError(f"{name} failed with FTDI status {status}")
 
     def open(self):
-        self._call("FT_OpenEx", ct.c_char_p(NAME), ct.c_ulong(2), ct.byref(self.h))
+        self._call("FT_OpenEx", ct.c_char_p(NAME), ct.c_uint32(2), ct.byref(self.h))
         try:
-            self._call("FT_SetTimeouts", self.h, ct.c_ulong(50), ct.c_ulong(1000))
-            self._call("FT_SetUSBParameters", self.h, ct.c_ulong(65536), ct.c_ulong(4096))
+            self._call("FT_SetTimeouts", self.h, ct.c_uint32(50), ct.c_uint32(1000))
+            self._call("FT_SetUSBParameters", self.h, ct.c_uint32(65536), ct.c_uint32(4096))
             self._call("FT_SetLatencyTimer", self.h, ct.c_ubyte(2))
-            self._call("FT_Purge", self.h, ct.c_ulong(3))
+            self._call("FT_Purge", self.h, ct.c_uint32(3))
             self._call("FT_SetBitMode", self.h, ct.c_ubyte(0), ct.c_ubyte(0x40))
             self._call("FT_SetFlowControl", self.h, ct.c_ushort(0x100), ct.c_ubyte(0), ct.c_ubyte(0))
         except BaseException:
@@ -72,14 +72,14 @@ class Link:
         self._write(frame)
 
     def _write(self, frame: bytes):
-        n = ct.c_ulong()
-        self._call("FT_Write", self.h, ct.c_char_p(frame), ct.c_ulong(len(frame)), ct.byref(n))
+        n = ct.c_uint32()
+        self._call("FT_Write", self.h, ct.c_char_p(frame), ct.c_uint32(len(frame)), ct.byref(n))
         if n.value != len(frame):
             raise OSError(f"only {n.value} of {len(frame)} bytes were sent")
 
     def read(self) -> bytes:
-        b, n = ct.create_string_buffer(65536), ct.c_ulong()
-        self._call("FT_Read", self.h, b, ct.c_ulong(65536), ct.byref(n))
+        b, n = ct.create_string_buffer(65536), ct.c_uint32()
+        self._call("FT_Read", self.h, b, ct.c_uint32(65536), ct.byref(n))
         return b.raw[:n.value]
 
     def ask(self, frame: bytes, timeout=2.0) -> bytes | None:
@@ -129,9 +129,9 @@ def redact(raw: bytes) -> bytes:
     return bytes(out)
 
 
-def capture(link: Link, seconds: float, band=None, on_data=None, new_band=None, on_info=None, stop=None) -> tuple[dict, bytes]:
+def capture(link: Link, seconds: float, band=None, on_data=None, new_band=None, on_info=None, stop=None, keep=True) -> tuple[dict, bytes]:
     """Called during the recording, if given: new_band returns (low, high) when the band must change, stop returns True to end
-    early, on_info gets the settings once before the first data."""
+    early, on_info gets the settings once before the first data. keep=False: the data only goes to on_data."""
     info, raw = {}, bytearray()
     link.open()
     try:
@@ -161,7 +161,8 @@ def capture(link: Link, seconds: float, band=None, on_data=None, new_band=None, 
                 link.send_filter(fb.filter_bytes(fb.band_filter(*b, info["sample_rate"])))  # its reply is in the stream
                 info.setdefault("band_changes", []).append([round(link.clock() - begin, 3), *b])
             piece = link.read()
-            raw += piece
+            if keep:
+                raw += piece
             if on_data and piece:
                 on_data(piece)
         info["seconds"] = round(link.clock() - begin, 3)

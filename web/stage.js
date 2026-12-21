@@ -8,6 +8,7 @@ import { DEPTH, FOV } from "./fit.js";
 const W = 4, H = 3;
 export const half = v => THREE.DataUtils.toHalfFloat(v); // for floor rows
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+const ease = k => k * k * (3 - 2 * k), GLIDE = 0.42, still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 const RAMPS = /* glsl */`
   uniform sampler2D uLut;
@@ -257,15 +258,20 @@ export class Stage {
   get wide() { return this.turn % 2 ? H : W; }
   get high() { return this.turn % 2 ? W : H; }
 
-  resize(w, h, top, bottom, left, right, ratio = Math.min(devicePixelRatio || 1, 2), keep = false) {
+  // glide: the picture moves to its new place instead of jumping there, when only the room around it changed.
+  resize(w, h, top, bottom, left, right, ratio = Math.min(devicePixelRatio || 1, 2), keep = false, glide = false) {
+    glide &&= this.w === w && this.h === h && !!this.off && !still();
+    const was = this.lean, off = [(right - left) / 2, (bottom - top) / 2]; // centre the scene in the space the controls leave free
     this.gl.setPixelRatio(ratio);
     this.gl.setSize(w, h, false);
-    Object.assign(this, { w, h, free: { top, w: Math.max(80, w - left - right), h: Math.max(80, h - top - bottom) } });
+    Object.assign(this, { w, h, off, free: { top, w: Math.max(80, w - left - right), h: Math.max(80, h - top - bottom) } });
     this.camera.aspect = w / h;
-    this.camera.setViewOffset(w, h, (right - left) / 2, (bottom - top) / 2, w, h); // centre the scene in the space the controls leave free
-    this.camera.updateProjectionMatrix();
-    if (!keep) this.go(this.view, true);
+    this.slide = glide && (was[0] !== off[0] || was[1] !== off[1]) ? { from: was, at: 0 } : null;
+    this.shift(this.slide ? was : off);
+    if (!keep) this.go(this.view, !glide, GLIDE);
   }
+  get lean() { const s = this.slide, e = s ? ease(s.at) : 1; return s ? s.from.map((a, i) => a + (this.off[i] - a) * e) : this.off ?? [0, 0]; }
+  shift([x, y]) { this.camera.setViewOffset(this.w, this.h, x, y, this.w, this.h); this.camera.updateProjectionMatrix(); }
 
   // The camera as plain numbers, for keyframes: where it looks, and where it stands from there.
   get pose() { const o = this.controls.target, p = this.camera.position; return { look: o.toArray(), from: p.clone().sub(o).toArray() }; }
@@ -300,7 +306,7 @@ export class Stage {
   // How far back the whole scene needs the camera in a picture of this shape, against other shapes.
   reach(aspect) { return Math.max(this.high + 1.5, (this.wide + 1.9) / aspect); }
   // Fly to "front", "3d" or "top" (the floor as a map: what was when). "floor" is low over the floor, for videos.
-  go(view, now = false) {
+  go(view, now = false, time = 0.8) {
     this.view = view;
     const t = Math.tan(FOV * Math.PI / 360), part = [this.free.w / this.w, this.free.h / this.h], h = this.high;
     const fit = (w, tall) => Math.max(tall / 2 / t / part[1], w / 2 / t / this.camera.aspect / part[0]);
@@ -312,9 +318,9 @@ export class Stage {
     }, [target, dir, dist] = poses[view];
     const to = { target: new THREE.Vector3(...target) };
     to.position = new THREE.Vector3(...dir).normalize().multiplyScalar(dist).add(to.target);
-    if (now || matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (now || still()) {
       this.camera.position.copy(to.position); this.controls.target.copy(to.target); this.controls.update(); this.move = null;
-    } else this.move = { to, from: { position: this.camera.position.clone(), target: this.controls.target.clone() }, at: 0 };
+    } else this.move = { to, from: { position: this.camera.position.clone(), target: this.controls.target.clone() }, at: 0, time };
   }
 
   // For lining pictures up: dragging moves the view instead of turning it.
@@ -325,7 +331,7 @@ export class Stage {
   // Returns true while the picture is still moving.
   render(dt) {
     if (this.move) {
-      const m = this.move, k = m.at = Math.min(1, m.at + dt / 0.8), e = k * k * (3 - 2 * k);
+      const m = this.move, k = m.at = Math.min(1, m.at + dt / (m.time ?? 0.8)), e = ease(k);
       // Turn around the target instead of cutting through the scene.
       const a = m.from.position.clone().sub(m.from.target), b = m.to.position.clone().sub(m.to.target);
       const s = new THREE.Spherical().setFromVector3(a), u = new THREE.Spherical().setFromVector3(b);
@@ -336,8 +342,9 @@ export class Stage {
       this.camera.position.setFromSpherical(s).add(this.controls.target);
       if (k === 1) this.move = null;
     }
+    if (this.slide) { const s = this.slide; s.at = Math.min(1, s.at + dt / GLIDE); this.shift(this.lean); if (s.at === 1) this.slide = null; }
     const steered = this.steer(dt);
-    let moving = this.controls.update() || !!this.move || steered;
+    let moving = this.controls.update() || !!this.move || !!this.slide || steered;
     this.wall.position.y = this.high / 2;
     this.wall.rotation.z = -this.turn * Math.PI / 2;
     const dir = this.camera.position.clone().sub(this.controls.target).normalize(), x = clamp((Math.acos(clamp(dir.z, -1, 1)) - 0.04) / 0.4, 0, 1);

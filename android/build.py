@@ -2,6 +2,7 @@
 
 python android/build.py            app/build/android/Termosonic.apk
 python android/build.py --debug    the same, and its page can be inspected from a PC
+python android/build.py --release  Termosonic-VERSION.apk for others to install, signed with the upload key and not with the debug key
 python android/build.py --bundle   Termosonic.aab for Google Play, signed with the upload key (see UPLOAD). Needs bundletool from the
                                    Gradle cache of this PC, or BUNDLETOOL with the path of a bundletool-all jar
 """
@@ -42,17 +43,23 @@ def bundletool() -> str:
 
 def bundle(work, done):
     """Packs the same parts as the APK in the form that Google Play takes."""
-    module, secret = work / "base.zip", UPLOAD.with_suffix(".txt")
+    module, (own, secret) = work / "base.zip", key()
     with zipfile.ZipFile(work / "raw.apk") as raw, zipfile.ZipFile(module, "w", zipfile.ZIP_DEFLATED) as z:
         for n in raw.namelist():
             z.writestr({"AndroidManifest.xml": "manifest/AndroidManifest.xml", "classes.dex": "dex/classes.dex"}.get(n, n), raw.read(n))
     done.unlink(missing_ok=True)
     subprocess.run(["java", "-cp", bundletool(), "com.android.tools.build.bundletool.BundleToolMain", "build-bundle", f"--modules={module}", f"--output={done}"], check=True)
+    run("jarsigner", "-keystore", own, "-storepass:file", secret, done, "upload")
+
+
+def key():
+    """The own key and the file with its password, made the first time."""
+    secret = UPLOAD.with_suffix(".txt")
     if not UPLOAD.exists():
         UPLOAD.parent.mkdir(exist_ok=True)
         secret.write_text(secrets.token_urlsafe(24), "utf-8")
         run("keytool", "-genkeypair", "-keystore", UPLOAD, "-storepass:file", secret, "-alias", "upload", "-keyalg", "RSA", "-keysize", "4096", "-validity", "10000", "-dname", "CN=Termosonic")
-    run("jarsigner", "-keystore", UPLOAD, "-storepass:file", secret, done, "upload")
+    return UPLOAD, secret
 
 
 def newest(folder: Path) -> Path:
@@ -67,11 +74,11 @@ def run(tool, *args):
 
 
 def main():
-    debug, play, jar = "--debug" in sys.argv, "--bundle" in sys.argv, newest(SDK / "platforms") / "android.jar"
+    debug, play, final, jar = "--debug" in sys.argv, "--bundle" in sys.argv, "--release" in sys.argv, newest(SDK / "platforms") / "android.jar"
     version = json.loads((ROOT / "app" / "package.json").read_text("utf-8"))["version"]
     name = "".join(json.loads(re.search(r"NAME = (\[.*?\])", (ROOT / "web" / "looks.js").read_text("utf-8")).group(1)))
     code = sum(int(n) * k for n, k in zip(version.split("."), (10000, 100, 1)))
-    work, done = OUT / "work", OUT / f"{name}{'-debug' if debug else ''}.{'aab' if play else 'apk'}"
+    work, done = OUT / "work", OUT / f"{name}{'-debug' if debug else f'-{version}' if final else ''}.{'aab' if play else 'apk'}"
     shutil.rmtree(work, ignore_errors=True)
     for folder in ("res/values", "java", "dex"):
         (work / folder).mkdir(parents=True)
@@ -93,6 +100,12 @@ def main():
         print(done, f"{done.stat().st_size / 1e6:.1f} MB, version {version}, number {code}")
         return
     run("zipalign", "-f", "4", work / "raw.apk", work / "flat.apk")
+    if final:
+        own, secret = key()
+        run("apksigner", "sign", "--ks", own, "--ks-pass", f"file:{secret}", "--ks-key-alias", "upload", "--v4-signing-enabled", "false", "--out", done, work / "flat.apk")
+        shutil.rmtree(work)
+        print(done, f"{done.stat().st_size / 1e6:.1f} MB, version {version}, own key")
+        return
     if not KEY.exists():
         KEY.parent.mkdir(exist_ok=True)
         run("keytool", "-genkeypair", "-keystore", KEY, "-storepass", "android", "-keypass", "android", "-alias", "androiddebugkey",

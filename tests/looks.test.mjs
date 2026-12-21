@@ -5,14 +5,15 @@ import { existsSync, readFileSync } from "node:fs";
 import * as l from "../web/looks.js";
 
 test("a look survives export and import", () => {
-  const mine = l.clean({ ...l.PRESETS.glass, name: "Taller 3", tone: "own", toneOwn: "#203040", corner: 12.5, icons: { heat: "coil", sound: "sine" } });
+  const mine = l.clean({ ...l.PRESETS.glass, name: "Taller 3", tone: "own", toneOwn: "#203040", corner: 12.5 });
   assert.deepEqual(l.fromFile(l.toFile(mine)), mine);
   assert.equal(l.same(mine, { ...mine, name: "another name" }), true);
-  assert.equal(l.same(mine, { ...mine, icons: {} }), false);
+  assert.equal(l.same(mine, { ...mine, ends: "sharp" }), false);
+  assert.deepEqual(l.clean({ ...mine, icons: { heat: "coil" }, logo: "letter", word: "none" }), mine); // older ones could change the drawings
 });
 
 test("a file brings in known choices only", () => {
-  for (const bad of ["", "{", "[]", "null", "{}", '{"kind":"other","look":{}}', `{"kind":"${l.KIND}"}`]) assert.throws(() => l.fromFile(bad), /not a style/);
+  for (const bad of ["", "{", "[]", "null", "{}", '{"kind":"other","look":{}}', `{"kind":"${l.KIND}"}`]) assert.throws(() => l.fromFile(bad), /not a look/);
   const x = l.clean({ tone: "__proto__", accent: "constructor", toneOwn: "red;} body{", accentOwn: '"/><script>', font: "url(x)", logo: "toString", corner: 1e9, line: -5, clear: "40", panel: ["dock"], icons: { heat: "<b>", nothing: "x" }, name: "  ", extra: 1 });
   assert.deepEqual(x, { ...l.FIRST, corner: 23, line: 1 });
   assert.equal(l.clean({ name: "x".repeat(99) }).name.length, 30);
@@ -32,12 +33,11 @@ test("text, accent and chosen buttons can be read in every look", () => {
 
 test("every choice leads to something that exists", () => {
   for (const [k, p] of Object.entries(l.PRESETS)) assert.deepEqual(l.clean(p), p, k);
-  for (const k in l.TOOLS) assert.ok(Object.keys(l.ICONS[k]).length >= 3, k);
   const html = readFileSync(new URL("../web/index.html", import.meta.url), "utf8"), css = readFileSync(new URL("../web/style.css", import.meta.url), "utf8");
   for (const k in l.ICONS) assert.ok(html.includes(`id="i-${k}"`), k);
   for (const [k, f] of Object.entries(l.FONTS)) if (k !== "system") assert.ok(css.includes(`font-family: "${f}"`) || css.includes(`font-family: ${f};`), f);
   for (const [, file] of css.matchAll(/url\((vendor\/[^)]+)\)/g)) assert.ok(existsSync(new URL("../web/" + file, import.meta.url)), file);
   const known = new Set(Object.keys(l.variables(l.FIRST)));
   for (const [, v] of css.matchAll(/var\((--(?:page|scene|pane|ink|soft|line|accent|on|field|lane|pick|live|glass|menu|over|hi|veil2?|edge|lift|r2?|dot|fs|tall|font|chosen[a-z-]*|iw|cap|join))\b/g)) assert.ok(known.has(v), v);
-  for (const logo in l.MARKS) { const s = l.mark({ ...l.FIRST, logo }, 32); assert.ok(!/"S"|BACK|undefined|NaN|null/.test(s), logo); }
+  for (const look of Object.values(l.PRESETS)) assert.ok(!/undefined|NaN|null/.test(l.mark(look, 32)), look.name);
 });

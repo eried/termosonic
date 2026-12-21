@@ -3,12 +3,17 @@ package app.termosonic;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.Dialog;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ContentValues;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.hardware.usb.UsbManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,6 +27,7 @@ import android.util.Base64;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
 import android.webkit.ValueCallback;
@@ -48,11 +54,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 
 /** Shows the pages of web/ and stands in for the PC program: it lists recordings, keeps changes and saves files. */
 public final class Main extends Activity {
     private static final String HOST = "appassets.androidplatform.net"; // the address AndroidX uses for pages inside an app
-    private static final int ADD = 1, FILE = 2;
+    private static final int ADD = 1, FILE = 2, MAY = 3;
     private static final Map<String, String> TYPES = Map.of("html", "text/html", "js", "text/javascript", "css", "text/css",
         "svg", "image/svg+xml", "json", "application/json", "woff2", "font/woff2");
 
@@ -60,6 +67,9 @@ public final class Main extends Activity {
     private WebView page, report;
     private Dialog sheet;
     private Recordings recordings;
+    private Live live;
+    private final BroadcastReceiver plugged = new BroadcastReceiver() { @Override public void onReceive(Context c, Intent i) { tell("plugged", ""); } };
+    private volatile CountDownLatch answered;
     private ValueCallback<Uri[]> asked;
     private boolean ready;
     private List<Uri> early;
@@ -70,6 +80,7 @@ public final class Main extends Activity {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         File outside = getExternalFilesDir(null);
         recordings = new Recordings(new File(outside != null ? outside : getFilesDir(), "recordings"));
+        live = new Live(this, this::may, recordings);
         page = web();
         page.addJavascriptInterface(new Phone(), "phone");
         ground = inside(page, getColor(R.color.ground));
@@ -77,6 +88,9 @@ public final class Main extends Activity {
         setContentView(ground);
         page.loadUrl("https://" + HOST + "/index.html");
         if (state == null) take(getIntent());
+        IntentFilter plugs = new IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED);
+        plugs.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);
+        registerReceiver(plugged, plugs); // only the system sends these
     }
 
     /** Keeps a page clear of the bars, the camera notch and the keyboard. From Android 15 on the window lies under all of them. */
@@ -126,10 +140,13 @@ public final class Main extends Activity {
             if (!HOST.equals(u.getHost()) || path == null) return answer(403, "text/plain", null);
             try {
                 if (path.equals("/api/recordings")) return json(recordings.all());
+                if (path.equals("/api/devices")) return json(live.devices());
+                if (path.equals("/api/live/stream")) return answer(200, "application/octet-stream", live.stream());
                 if (path.startsWith("/api/session/")) return json(recordings.kept(path.substring(13)));
                 if (path.startsWith("/api/picture/")) {
-                    byte[] b = recordings.picture(path.substring(13));
-                    return answer(b == null ? 404 : 200, "image/jpeg", b == null ? null : new ByteArrayInputStream(b));
+                    String name = path.substring(13);
+                    byte[] b = recordings.picture(name);
+                    return answer(b == null ? 404 : 200, recordings.pictureKind(name), b == null ? null : new ByteArrayInputStream(b));
                 }
                 if (path.startsWith("/api/file/")) {
                     int cut = path.lastIndexOf('/');
@@ -157,6 +174,7 @@ public final class Main extends Activity {
     private final class Around extends WebChromeClient {
         @Override public boolean onConsoleMessage(ConsoleMessage m) {
             if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) Log.e("page", m.message() + " " + m.sourceId() + ":" + m.lineNumber());
+            else if (m.message().startsWith("perf ")) Log.i("perf", m.message().substring(5)); // how smooth it runs
             return true;
         }
 
@@ -206,6 +224,18 @@ public final class Main extends Activity {
 
         @JavascriptInterface public String keep(String name, String body) {
             try { recordings.keep(name, body); return ""; } catch (IOException | JSONException e) { return String.valueOf(e.getMessage()); }
+        }
+
+        /** start, prepare, record or stop. Returns "" or what is wrong. */
+        @JavascriptInterface public String live(String what, String with) {
+            try {
+                String wrong = live.ask(what, new JSONObject(with));
+                boolean on = what.equals("start") && wrong.isEmpty();
+                if (on || what.equals("stop")) runOnUiThread(() -> { // the screen stays on meanwhile
+                    if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                });
+                return wrong;
+            } catch (JSONException e) { return String.valueOf(e.getMessage()); }
         }
 
         @JavascriptInterface public void add() { runOnUiThread(() -> pick(ADD, true)); }
@@ -289,6 +319,25 @@ public final class Main extends Activity {
         }
     }
 
+    /** Asks for a permission of Android and waits for the answer. Not on the thread of the screen. */
+    private boolean may(String... need) throws InterruptedException {
+        if (has(need)) return true;
+        CountDownLatch l = answered = new CountDownLatch(1);
+        runOnUiThread(() -> requestPermissions(need, MAY));
+        l.await();
+        return has(need);
+    }
+
+    private boolean has(String... need) {
+        for (String p : need) if (checkSelfPermission(p) != PackageManager.PERMISSION_GRANTED) return false;
+        return true;
+    }
+
+    @Override public void onRequestPermissionsResult(int why, String[] asked, int[] given) {
+        super.onRequestPermissionsResult(why, asked, given);
+        if (why == MAY && answered != null) answered.countDown();
+    }
+
     private void pick(int why, boolean many) {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many)
             .putExtra(DocumentsContract.EXTRA_INITIAL_URI, DocumentsContract.buildDocumentUri("com.android.providers.downloads.documents", "downloads")); // starts in Download
@@ -339,9 +388,14 @@ public final class Main extends Activity {
         page.evaluateJavascript("!!window.onBack?.()", done -> { if (!"true".equals(done)) moveTaskToBack(true); });
     }
 
-    @Override protected void onStop() { super.onStop(); tell("away", ""); }
+    @Override protected void onStart() { super.onStart(); tell("here", ""); }
+
+    @Override protected void onStop() { super.onStop(); live.stop(); tell("away", ""); } // nothing is filmed or heard while the app is not seen
 
     @Override protected void onDestroy() {
+        live.stop();
+        unregisterReceiver(plugged);
+        if (answered != null) answered.countDown();
         closeReport();
         ground.removeAllViews();
         page.destroy();

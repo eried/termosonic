@@ -1,5 +1,6 @@
 // The video maker. A video is a row of keyframes. Each one holds the whole view: moment in the recording, camera, layers.
 // Between two keyframes everything glides, so two moments close together give slow motion and equal ones a still.
+import { why } from "./phone.js";
 import { mp4 } from "./mp4.js";
 import { plot } from "./panels.js";
 import { shiftDown } from "./dsp.js";
@@ -38,14 +39,16 @@ export const fresh = () => ({ keys: [], captions: [], format: "16:9", show: { gr
 export class Film {
   // app: what this needs from the main page, see the end of app.js.
   constructor(app) {
-    Object.assign(this, { app, on: false, v: 0, playing: false, sel: null, data: fresh(), stop: false, saving: false, pane: "", whole: false, seen: null });
+    Object.assign(this, { app, on: false, v: 0, playing: false, sel: null, data: fresh(), stop: false, saving: false, pane: "", tab: "presets", whole: false, seen: null });
     const { $ } = app, act = (id, f) => { $(id).onclick = () => { f(); this.refresh(); }; };
     act("f-add", () => this.add());
-    act("f-auto", () => this.auto()); act("f-swing", () => this.swing());
+    for (const b of document.querySelectorAll("[data-preset]")) b.onclick = () => this.preset(b.dataset.preset);
+    for (const b of document.querySelectorAll("[data-tab], [data-sheet]")) b.onclick = () => { this.tab = b.dataset.tab || b.dataset.sheet; this.sel = null; this.pane = ""; if (b.dataset.sheet) this.sheet(true); this.refresh(); };
+    for (const b of document.querySelectorAll(".f-x")) b.onclick = () => this.sheet(false);
     for (const id of ["f-del", "f-del-2"]) act(id, () => this.remove());
     $("f-cap").onclick = () => this.caption();
     $("f-save").onclick = () => this.ask(filmLength(this.data) <= 0.2);
-    $("f-back").onclick = () => { this.pane = ""; this.refresh(); };
+    $("f-back").onclick = () => { this.pane = ""; this.tab = "output"; this.refresh(); };
     $("f-text").oninput = e => { if (this.sel) this.sel.text = e.target.value; this.keep(); };
     // Numbers: the key or caption takes them when they make sense.
     const number = (id, f) => { $(id).onchange = e => { const x = e.target.valueAsNumber; if (Number.isFinite(x) && this.sel) f(x); this.keep(); this.refresh(); }; };
@@ -71,6 +74,7 @@ export class Film {
     for (const p of ["heat", "sound", "camera"]) { const on = p === "camera" ? this.app.camera() : rec[p]; $("x-" + p).disabled = !on; if (!on) $("x-" + p).checked = false; }
     $("x-hear").disabled = !rec.sound;
     if (first) $("x-state").textContent = "";
+    this.sheet(true);
     this.count(); this.refresh();
   }
   count() { const n = this.parts().length; this.app.$("x-start").lastElementChild.textContent = n === 1 ? "Save 1 file" : `Save ${n} files`; this.app.$("x-start").disabled = !n; }
@@ -84,7 +88,7 @@ export class Film {
   // How fast the recording runs on the way to the selected keyframe. What comes later moves along.
   pace(x) {
     const { keys } = this.data, i = keys.indexOf(this.sel), gone = i > 0 ? Math.abs(keys[i].t - keys[i - 1].t) : 0;
-    if (i < 1 || gone < 0.01 || !(x > 0)) { if (i > 0) this.app.say("The recording stands still between these two keyframes."); return; }
+    if (i < 1 || gone < 0.01 || !(x > 0)) { if (i > 0) this.app.say("Both keyframes are at the same moment of the recording."); return; }
     const by = keys[i - 1].v + clamp(gone / x, 0.1, 300) - keys[i].v;
     for (const k of keys.slice(i)) k.v += by;
     this.go(this.sel.v);
@@ -118,8 +122,11 @@ export class Film {
   refresh() {
     const { $ } = this.app, { keys, captions } = this.data, i = keys.indexOf(this.sel), cap = captions.includes(this.sel), save = this.pane === "save";
     $("export").hidden = !save; $("f-edit").hidden = save;
-    $("f-none").hidden = i >= 0 || cap; $("f-key").hidden = i < 0; $("f-words").hidden = !cap;
-    $("f-none").classList.toggle("empty", !keys.length);
+    const tab = i >= 0 || cap ? "" : this.tab;
+    if (!tab && !save) document.body.classList.remove("sheet"); // what is selected leaves the time line free
+    $("f-none").hidden = tab !== "presets"; $("f-set").hidden = tab !== "output"; $("f-edit").dataset.tab = tab;
+    document.querySelectorAll("[data-tab]").forEach(b => { if (b !== $("f-edit")) b.ariaPressed = b.dataset.tab === tab; }); document.querySelector("[data-preset=both]").disabled = !(this.app.rec?.sound && this.app.rec.heat);
+    $("f-key").hidden = i < 0; $("f-words").hidden = !cap;
     $("f-name").textContent = `Keyframe ${i + 1}`;
     $("f-speed").disabled = i < 1;
     document.querySelectorAll("[data-move]").forEach(b => { b.disabled = i < 1; b.ariaPressed = i > 0 && this.sel.move === b.dataset.move; });
@@ -127,7 +134,7 @@ export class Film {
     document.querySelectorAll("[data-format]").forEach(b => { b.ariaPressed = b.dataset.format === this.data.format; });
     document.querySelectorAll("[data-show]").forEach(b => { b.checked = !!this.data.show[b.dataset.show]; });
     document.body.classList.toggle("onkey", this.on && i >= 0 && !save);
-    document.body.classList.toggle("picked", this.on && (i >= 0 || cap || save));
+    document.body.classList.toggle("picked", this.on && (i >= 0 || cap));
     this.seen = null; this.fill();
     this.app.redraw();
   }
@@ -141,15 +148,14 @@ export class Film {
     const { keys } = this.data, now = { ...this.app.snapshot() }, last = keys.at(-1), after = keys.indexOf(this.sel);
     if (after >= 0) {
       const a = keys[after], b = keys[after + 1], v = b ? (a.v + b.v) / 2 : a.v + 2, k = { v, move: "smooth", ...now };
-      keys.splice(after + 1, 0, k); this.sel = k; this.v = v; this.app.say(`Keyframe ${after + 2} added`); this.keep(); return;
+      keys.splice(after + 1, 0, k); this.sel = k; this.v = v; this.keep(); return;
     }
     const near = keys.find(k => k !== last && Math.abs(k.v - this.v) < 0.06);
-    if (near) { Object.assign(near, now); this.sel = near; this.app.say("The keyframe here now has this view"); this.keep(); return; }
+    if (near) { Object.assign(near, now); this.sel = near; this.keep(); return; }
     const gone = last ? Math.abs(now.t - last.t) : 0, v = !last ? 0 : this.v < last.v - 0.06 ? this.v : last.v + (gone > 0.2 ? gone : 2);
     keys.push({ v, move: "smooth", ...now });
     keys.sort((a, b) => a.v - b.v);
     this.v = v; this.sel = null;
-    this.app.say(`Keyframe ${keys.findIndex(k => k.v === v) + 1} at ${v.toFixed(1)} s`);
     this.keep();
   }
   caption() { const c = { text: "Caption", from: this.v, to: this.v + 3 }; this.data.captions.push(c); this.sel = c; this.pane = ""; this.keep(); this.refresh(); setTimeout(() => this.app.$("f-text").select()); }
@@ -157,6 +163,28 @@ export class Film {
     for (const list of [this.data.keys, this.data.captions]) if (list.includes(this.sel)) list.splice(list.indexOf(this.sel), 1);
     this.sel = null; this.keep();
   }
+  // On a phone the panel is a sheet over everything below the top row.
+  sheet(on) { if (on) this.app.say(""); document.body.classList.toggle("sheet", on); if (!on && this.pane && !this.saving) { this.pane = ""; this.refresh(); } }
+  // Each preset makes the whole video anew.
+  preset(name) {
+    const was = { ...this.data, show: { ...this.data.show } }, had = was.keys.length + was.captions.length > 0;
+    this.sel = null; this.data.empty = name === "none"; this[name](); this.sheet(false); this.refresh();
+    if (had) this.app.say(name === "none" ? "Video emptied." : "Video replaced.", "", ["Undo", () => { this.play(false); this.data = was; this.sel = null; this.keep(); this.go(0); this.refresh(); }]);
+  }
+  start() { const now = this.app.snapshot(), was = this.app.from(); return this.v > 0 || !was ? now : this.fit(was); } // at the start of the video: what the person saw before it
+  // A view from a screen of another shape (a tall phone, where the picture has only a part of the screen) steps closer or back, so what was in it fills the video the same way.
+  fit({ aspect, part = 1, ...s }) {
+    const [w, h] = FORMATS[this.data.format], to = w / h, by = part * this.app.reach(to) / this.app.reach(aspect ?? to);
+    return Math.abs(by - 1) < 0.02 ? s : { ...s, pose: { ...s.pose, from: s.pose.from.map(x => x * by) } };
+  }
+  put(keys, captions = []) { const back = this.app.snapshot(); this.data.keys = keys; this.data.captions = captions; this.app.apply(back); this.v = 0; this.go(0); this.keep(); }
+  none() { this.put([]); }
+  all() { const s = this.start(), a = this.app.first(), b = this.app.until(); this.put([{ ...s, t: a, v: 0, move: "even" }, { ...s, t: b, v: Math.max(0.5, b - a), move: "even" }]); }
+  slow() {
+    const { app } = this, s = this.start(), at = app.best() ?? s.t, a = Math.max(app.first(), at - 1), b = Math.min(app.until(), at + 1), long = Math.max(0.5, (b - a) * 4);
+    this.put([{ ...s, t: a, v: 0, move: "even" }, { ...s, t: b, v: long, move: "even" }], [{ text: app.bestText(), from: 0, to: long }]);
+  }
+  both() { const s = this.start(); this.put([[0, 0], [1.5, 0], [3.5, 0.5], [5, 0.5], [7, 1], [8.5, 1]].map(([v, at]) => ({ ...s, at, v, move: "smooth" }))); }
   // A first video: from the front, into 3D, close to the strongest spot in slow motion, then the floor.
   auto() {
     const { app } = this, best = app.best(), duration = app.until(), t = x => clamp(x, app.first(), duration), keep = app.snapshot();
@@ -164,11 +192,10 @@ export class Film {
     this.sel = null; this.data.keys = [shot(0, best - 4, "front"), shot(3, best - 1, "3d"), shot(5.5, best, "3d", true), shot(8, best + 0.5, "3d", true), shot(11, best + 3, "floor"), shot(13, best + 5, "3d")];
     this.data.captions = [{ text: app.bestText(), from: 5, to: 8.4 }];
     app.apply(keep); this.v = 0; this.go(0); this.keep();
-    app.say("A first video is ready");
   }
   // This moment stands still while the view swings from one side to the other and back, so the clip can run round and round.
   swing() {
-    const { app } = this, keep = app.snapshot(), was = this.v > 0 ? keep : app.from() ?? keep, t = was.t > 0.05 ? was.t : // at the start of the video: what the person saw before it
+    const { app } = this, keep = app.snapshot(), was = this.start(), t = was.t > 0.05 ? was.t :
        clamp(app.best() ?? 0, 0, app.rec.duration);
     app.apply(was); app.seek(t); app.view("3d");
     const s = app.snapshot(), [w, h] = FORMATS[this.data.format], size = app.wall(), look = middle(size.high), aim = side => seenFrom({ look, from: s.pose.from }, side * 0.65);
@@ -176,7 +203,6 @@ export class Film {
     const at = (v, side) => { const { from } = aim(side); return { ...s, look: { ...s.look }, pose: { look, from: from.map(x => x * far) }, v, move: "smooth" }; };
     this.sel = null; this.data.keys = [at(0, -1), at(4, 1), at(8, -1)]; this.data.captions = []; this.data.show = { ...this.data.show, graph: false };
     app.apply(keep); this.v = 0; this.go(0); this.keep();
-    app.say(`The view swings around ${t.toFixed(1)} s`);
   }
   go(v) { this.v = clamp(v, 0, Math.max(this.length, 0.01)); const s = stateAt(this.data.keys, this.v); if (s) this.app.apply(s); this.seen = null; this.app.redraw(); }
   play(on) { this.playing = on && this.data.keys.length > 1; if (this.playing && this.sel) { this.sel = null; this.refresh(); } if (this.playing && this.v >= this.length - 0.05) this.v = 0; this.app.layout(); }
@@ -240,7 +266,6 @@ export class Film {
       g.fillStyle = c === this.sel ? pick : veil(0.22); g.beginPath(); g.roundRect(a, 32, w, 20, 6); g.fill();
       g.save(); g.clip(); g.fillStyle = c === this.sel ? lane : ink; g.fillText(c.text, a + 8, 42.5); g.restore();
     }
-    if (!keys.length) { g.fillStyle = soft; g.fillText("Turn the picture, choose a moment, then add a keyframe.", X(0), 15); }
     const step = [1, 2, 5, 10, 20, 60].find(s => this.shown / s <= W / 60) || 120;
     g.textAlign = "center"; g.fillStyle = soft;
     for (let v = 0; v <= this.shown; v += step) g.fillText(`${v} s`, X(v), H - 8);
@@ -284,7 +309,7 @@ export class Film {
     const { app } = this, { $ } = app, parts = this.parts(), tall = +$("x-size").value, fps = +$("x-fps").value;
     if (!parts.length) return;
     const [a, b] = FORMATS[this.data.format], even = x => Math.round(x / 2) * 2, w = even(a >= b ? tall * a / b : tall), h = even(a >= b ? tall : tall * b / a), back = { v: this.v, state: app.snapshot() };
-    if (!this.whole && filmLength(this.data) <= 0.2) { $("x-state").textContent = "Your video is empty. Add two keyframes first, or save the whole recording."; return; }
+    if (!this.whole && filmLength(this.data) <= 0.2) { $("x-state").textContent = "A video needs two keyframes."; return; }
     this.saving = true; this.stop = false; this.still = app.snapshot(); this.play(false);
     $("x-start").hidden = true; $("x-stop").hidden = false; $("x-bar").hidden = false; $("x-set").inert = true; $("f-back").disabled = true;
     app.busy(true);
@@ -300,7 +325,7 @@ export class Film {
       $("x-state").textContent = this.stop ? "Stopped." : `Saved: ${done.join(", ")}.${$("x-hear").checked && app.rec.sound && !track ? " This browser cannot write the sound." : ""}`;
     } catch (e) {
       console.error(e);
-      $("x-state").textContent = `Could not save: ${e.message}`;
+      $("x-state").textContent = why(e);
     }
     this.saving = false;
     $("x-start").hidden = false; $("x-stop").hidden = true; $("x-bar").hidden = true; $("x-set").inert = false; $("f-back").disabled = false;

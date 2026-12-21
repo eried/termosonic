@@ -1,15 +1,15 @@
-// Edit: every stream of the recording on a line of its own. Parts are moved, trimmed, split and left out here; the files stay as they are.
+// Tracks: every stream of the recording on a line of its own. Parts are moved, trimmed, split and left out here; the files stay as they are.
 import * as T from "./tracks.js";
 import { RATE, readAudio, readVideo, writeWav } from "./media.js";
 import { openHere } from "./here.js";
 
 const ROW = 44, GAP = 4, LONG = 180; // px, px, and the most seconds that are taken from an added file
 const clamp = (x, a, b) => Math.min(b, Math.max(a, x)), svg = name => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
-const ICON = { heat: "heat", sound: "sound", audio: "ear", video: "eye" };
+const ICON = { heat: "heat", sound: "sound", audio: "ear", video: "camera" };
 
 export class Editor {
   constructor(app) {
-    this.app = app; this.on = false; this.pick = null; this.drag = null; this.over = null; this.listed = "";
+    this.app = app; this.on = false; this.pick = null; this.drag = null; this.over = null; this.listed = ""; this.row = ROW;
     const { $ } = app;
     this.canvas = $("lanes"); this.host = $("lane-names");
     $("e-add").onclick = () => $("e-files").click();
@@ -24,27 +24,30 @@ export class Editor {
     return [...all.filter(s => s.kind === "video").sort((a, b) => n(b) - n(a)), ...all.filter(s => s.kind === "heat"), ...all.filter(s => s.kind === "sound"), ...all.filter(s => s.kind === "audio").sort((a, b) => n(a) - n(b))];
   }
   // The one that gives the time. All others are moved against it.
-  get clock() { const s = this.app.rec.streams; return s.sound || s.heat || Object.values(s).find(x => x.kind === "audio"); }
+  get clock() { const s = this.app.rec.streams; return s.sound || s.heat || Object.values(s).find(x => x.kind === "audio") || s.video; }
   show(on) { this.on = on; this.pick = this.drag = null; this.listed = ""; this.refresh(); }
-  refresh() {
+  refresh(size = false) {
     const { $, rec } = this.app;
     if (!this.on || !rec || rec.live) return;
+    if (size) this.listed = "";
     const list = this.list, heard = this.app.heard(), key = JSON.stringify([rec.name, heard, list.map(s => [s.id, this.app.name(s), this.app.isOn(s)])]);
     $("e-split").disabled = !this.cuts().length; $("e-del").disabled = !this.picked();
     if (key === this.listed) return;
     this.listed = key;
     this.host.replaceChildren(...list.map(s => this.label(s, heard)));
-    this.canvas.style.height = `${list.length * (ROW + GAP)}px`;
+    const high = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--tracks-high")) || 0; // set with the handle: the lines share it
+    this.row = clamp(Math.floor(high / list.length) - GAP, ROW, 160); document.documentElement.style.setProperty("--row-high", this.row + "px");
+    this.canvas.style.height = `${list.length * (this.row + GAP)}px`;
     this.app.resize();
   }
   label(s, heard) {
     const row = document.createElement("div"), b = document.createElement("button"), name = document.createElement("input"), more = document.createElement("button");
     const video = s.kind === "video", hears = s.kind === "audio" || s.kind === "sound", lit = video ? this.app.isOn(s) : s.kind === "sound" ? ["aimed", "mic"].includes(heard) : !hears || heard === s.id;
     row.className = "lane"; row.classList.toggle("dim", !lit);
-    b.className = "round"; b.innerHTML = svg(ICON[s.kind]); b.disabled = s.kind === "heat"; b.ariaPressed = lit;
+    b.className = "round"; b.innerHTML = svg(ICON[s.kind]); b.disabled = s.kind === "heat"; b.ariaPressed = lit; b.classList.toggle("away", video && !lit);
     b.title = b.ariaLabel = video ? lit ? "Hide" : "Show" : hears ? lit ? "This one is heard" : "Hear this one" : "Heat";
     b.onclick = () => video ? this.change(s, { on: lit ? false : undefined }) : this.app.hear(s.kind === "sound" ? "aimed" : s.id);
-    name.value = name.title = this.app.name(s); name.maxLength = 80; name.ariaLabel = "Name";
+    name.value = this.app.name(s); name.title = this.app.tracks[s.id]?.name || s.name; name.maxLength = 80; name.ariaLabel = "Name";
     name.onchange = () => this.change(s, { name: name.value.trim() || undefined }); name.onkeydown = e => { if (e.key === "Enter") name.blur(); };
     more.className = "round"; more.innerHTML = svg("dots"); more.title = more.ariaLabel = `More for ${name.value}`;
     more.onclick = e => { const r = more.getBoundingClientRect(); openHere(r.left + r.width / 2, r.top + r.height / 2, this.menu(s), !e.detail); };
@@ -95,7 +98,7 @@ export class Editor {
   }
   // ---------- pointer ----------
   at(e) { // what lies under the pointer
-    const { x } = this.app, W = this.canvas.clientWidth, s = this.list[Math.floor(e.offsetY / (ROW + GAP))], far = e.pointerType === "touch" ? 16 : 7;
+    const { x } = this.app, W = this.canvas.clientWidth, s = this.list[Math.floor(e.offsetY / (this.row + GAP))], far = e.pointerType === "touch" ? 16 : 7;
     if (!s) return null;
     const parts = this.app.parts(s), ends = p => [x(p.at, W), x(p.at + p.to - p.from, W)], inside = parts.findIndex(p => { const [a, b] = ends(p); return e.offsetX >= a && e.offsetX <= b; });
     for (const i of inside >= 0 ? [inside] : parts.keys()) {
@@ -146,19 +149,19 @@ export class Editor {
     const { app, canvas } = this, [g, W, H] = app.fit(canvas), ink = app.inks(), top = canvas.parentElement.scrollTop, seen = canvas.parentElement.clientHeight;
     if (W < 60) return;
     this.list.forEach((s, row) => {
-      const y = row * (ROW + GAP), lit = s.kind !== "video" || app.isOn(s);
-      if (y + ROW < top || y > top + seen) return;
-      g.fillStyle = ink.lane; g.beginPath(); g.roundRect(0, y, W, ROW, 6); g.fill();
+      const y = row * (this.row + GAP), lit = s.kind !== "video" || app.isOn(s);
+      if (y + this.row < top || y > top + seen) return;
+      g.fillStyle = ink.lane; g.beginPath(); g.roundRect(0, y, W, this.row, 6); g.fill();
       app.parts(s).forEach((p, i) => {
         const a = app.x(p.at, W), b = app.x(p.at + p.to - p.from, W), chosen = this.pick?.id === s.id && this.pick.i === i;
         if (b < 0 || a > W) return;
         g.save(); g.globalAlpha = lit ? 1 : 0.35;
-        g.beginPath(); g.roundRect(a, y + 1, Math.max(2, b - a), ROW - 2, 5); g.clip();
-        g.fillStyle = ink.veil(0.1); g.fillRect(a, y, b - a, ROW);
+        g.beginPath(); g.roundRect(a, y + 1, Math.max(2, b - a), this.row - 2, 5); g.clip();
+        g.fillStyle = ink.veil(0.1); g.fillRect(a, y, b - a, this.row);
         if (s.kind === "video") this.pictures(g, s, p, a, b, y, W); else this.curve(g, s, p, a, b, y, W);
         g.restore();
-        g.strokeStyle = chosen ? ink.pick : ink.veil(0.28); g.lineWidth = chosen ? 2 : 1; g.beginPath(); g.roundRect(a + 1, y + 1, Math.max(2, b - a - 2), ROW - 2, 5); g.stroke();
-        if (chosen && b - a > 24) { g.fillStyle = ink.pick; for (const x of [a + 4, b - 7]) { g.beginPath(); g.roundRect(x, y + 13, 3, ROW - 26, 1.5); g.fill(); } }
+        g.strokeStyle = chosen ? ink.pick : ink.veil(0.28); g.lineWidth = chosen ? 2 : 1; g.beginPath(); g.roundRect(a + 1, y + 1, Math.max(2, b - a - 2), this.row - 2, 5); g.stroke();
+        if (chosen && b - a > 24) { g.fillStyle = ink.pick; for (const x of [a + 4, b - 7]) { g.beginPath(); g.roundRect(x, y + 13, 3, this.row - 26, 1.5); g.fill(); } }
       });
     });
     const [from, to] = app.trim(); g.fillStyle = ink.shade; // what was left out with the two handles
@@ -168,16 +171,16 @@ export class Editor {
     g.fillStyle = ink.head; g.fillRect(app.x(app.now(), W) - 1, 0, 2, H);
   }
   pictures(g, s, p, a, b, y, W) {
-    const w = clamp(ROW / s.ratio, 20, 110), { app } = this;
+    const w = clamp(this.row / s.ratio, 20, this.row * 2.5), { app } = this;
     s.thumbs ??= new Map();
     if (s.thumbs.size > 500) { for (const x of s.thumbs.values()) x?.close(); s.thumbs.clear(); }
     for (let x = a; x < b; x += w) {
       if (x + w < 0 || x > W) continue;
       const t = p.from + app.time(x + w / 2, W, true) - p.at, i = Math.max(0, s.shots.findLastIndex(u => u <= t)), have = s.thumbs.get(i);
-      if (have) g.drawImage(have, x, y, w, ROW);
+      if (have) g.drawImage(have, x, y, w, this.row);
       else if (have === undefined && (this.waiting ??= 0) < 12) {
         s.thumbs.set(i, null); this.waiting++;
-        createImageBitmap(new Blob([s.pictures[i]], { type: "image/jpeg" }), { resizeHeight: 2 * ROW, resizeWidth: Math.round(2 * w), resizeQuality: "medium" }).then(x => s.thumbs.set(i, x), () => {}).finally(() => { this.waiting--; app.redraw(); });
+        createImageBitmap(new Blob([s.pictures[i]], { type: "image/jpeg" }), { resizeHeight: 2 * this.row, resizeWidth: Math.round(2 * w), resizeQuality: "medium" }).then(x => s.thumbs.set(i, x), () => {}).finally(() => { this.waiting--; app.redraw(); });
       }
     }
   }
@@ -187,8 +190,8 @@ export class Editor {
     for (let x = Math.max(0, Math.floor(a)); x < Math.min(W, b); x++) {
       const i = Math.floor(own(x)), j = Math.max(i + 1, Math.floor(own(x + 1))); let v = 0;
       for (let k = Math.max(0, i); k < j && k < c.y.length; k++) if (c.y[k] > v) v = c.y[k];
-      const h = Math.max(1, v * (ROW - 8));
-      g.rect(x, c.both ? y + (ROW - h) / 2 : y + ROW - 2 - h, 1, h);
+      const h = Math.max(1, v * (this.row - 8));
+      g.rect(x, c.both ? y + (this.row - h) / 2 : y + this.row - 2 - h, 1, h);
     }
     g.fill();
   }
@@ -201,11 +204,11 @@ export class Editor {
   // ---------- lining up ----------
   bySound(s) {
     const { app } = this, own = s.kind === "audio" ? s : app.rec.streams[app.tracks[s.id]?.pair];
-    if (!own) { app.say(s.id === "video" ? "It was recorded together with the rest, so it already fits." : "This video has no sound. Drag it to its place."); return; }
+    if (!own) { app.say(s.id === "video" ? "It was recorded together with the rest, so it already fits." : "This video has no sound."); return; }
     const to = app.reference([own.id]);
     if (!to) { app.say("There is no other sound to compare it with."); return; }
     const m = T.matchSound(to.x, to.fs, own.x, own.fs);
-    if (!m) { app.say("No clear match. Drag it to its place: a bang or a clap shows in both lines."); return; }
+    if (!m) { app.say("No clear match. It needs something that both heard, such as a clap."); return; }
     const c = {};
     for (const o of new Set([s, own, this.mate(s)])) if (o) c[o.id] = { parts: app.parts(o).map(p => ({ ...p, at: p.from + m.at })).sort((a, b) => a.at - b.at) };
     this.write(c); this.refresh(); app.say("Lined up by the sound.", "good");
@@ -214,7 +217,7 @@ export class Editor {
   erase(s) {
     const { app } = this, name = app.name(s), bin = app.phone || !app.served() ? "It cannot be brought back." : "It goes to the recycle bin.";
     app.say(`Delete ${name} from this recording? ${bin}`, "ask", ["Delete", async () => {
-      try { await app.erase(s.id); this.pick = null; this.listed = ""; this.refresh(); app.say(`${name} deleted.`); } catch (e) { app.say(`Could not delete it: ${e.message}`, "bad"); }
+      try { await app.erase(s.id); this.pick = null; this.listed = ""; this.refresh(); app.say(""); } catch (e) { app.say(`Could not delete it: ${e.message}`, "bad"); }
     }]);
   }
   free(kind) { let n = 1; while (this.app.rec.streams[kind + n]) n++; if (n > 99) throw new Error("there are too many already"); return kind + n; }
@@ -252,6 +255,6 @@ export class Editor {
     if (other) { app.say("Comparing the pictures...", "wait"); seen = await app.matchVideo(rec.streams[vid], other).catch(e => { console.error(e); return null; }); still(); if (seen) { const { fit, ...place } = seen; this.write({ [vid]: { place } }); } }
     await app.added();
     const by = [m && "its sound", seen && "its picture"].filter(Boolean).join(" and ");
-    app.say((by ? `${f.name} added, lined up by ${by}.` : `${f.name} added. Nothing was found to line it up by: drag it to its place.`) + (app.served() ? "" : " This recording is not in your list, so it is only here until you open another one."), "good");
+    app.say((by ? `${f.name} added, lined up by ${by}.` : `${f.name} added. Nothing in it matches the rest, so its time is a guess.`) + (app.served() ? "" : " This recording is not in your list, so it is only here until you open another one."), "good");
   }
 }

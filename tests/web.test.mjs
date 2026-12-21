@@ -122,3 +122,18 @@ test("rhythm: finds 100 pulses a second in noise, and nothing in noise, a steady
   assert.equal(rate(make((t, r) => r * 30 + 500 * Math.sin(2 * Math.PI * 30000 * t))), null);
   assert.equal(rate(make((t, r) => r * (Math.abs(t - 1) < 0.01 ? 3000 : 100))), null);
 });
+
+test("a live picture can go on for ever: the first seconds are forgotten everywhere at once", async () => {
+  const D = await import("../web/decode.js"), { Gram } = await import("../web/dsp.js"), fs = 48000;
+  const wave = Float32Array.from({ length: 5 * fs }, (_, i) => 1000 * Math.sin(i * i / 9e5)), s = new D.MicStream(fs, 6 * fs), late = D.micSound(wave.slice(2 * fs), fs);
+  const g = new Gram(fs, 6), only = new Gram(fs, 6);
+  s.add(wave); g.update(s.mic, s.n); s.drop(2); g.drop(2); only.update(late.mic, late.n);
+  assert.equal(s.n, 3 * fs); assert.deepEqual(s.mic.slice(0, s.n), late.mic); assert.equal(s.maps.length, 75);
+  s.mapTime.forEach((t, i) => assert.ok(Math.abs(t - (i + 1) / 25) < 1e-9));
+  assert.equal(g.done, only.done); assert.deepEqual(g.data, only.data);
+  s.add(wave.slice(0, fs)); assert.equal(s.maps.length, 100); // and it goes on
+  const h = new D.HeatStream(), view = new DataView(new ArrayBuffer(2 * D.TW * D.TH + 16));
+  for (let i = 0; i < 50; i++) h.push(view, 0, 2 * D.TW * D.TH, i / 25);
+  h.drop(1); assert.equal(h.frames.length, 25); assert.equal(h.marks.length, 25); assert.ok(Math.abs(h.times[0]) < 1e-9);
+  const none = D.noSound(fs, 2).until(1.5); assert.ok(none.none && none.alone); assert.equal(none.time, 1.5);
+});
