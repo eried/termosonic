@@ -1,7 +1,7 @@
 import { beside } from "./beside.js";
 // What the program remembers about how you like it, and putting all of that back. Never touched: recordings, what was drawn
 // in them, presets you saved, and the alignment, which was measured.
-export const KEYS = ["look", "tone", "blend", "scale", "heights", "windows", "sources", "compare", "example", "first", "session:Example"];
+export const KEYS = ["look", "tone", "blend", "scale", "heights", "whole", "windows", "sources", "compare", "example", "first", "session:Example"];
 
 // From the kept values to the wanted ones: a wanted value is put back, all others go. Returns what was there.
 export function put(box, wanted) {

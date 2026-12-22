@@ -2,7 +2,7 @@
 
 Pictures of what is new since 0.9.0: [LATEST.md](LATEST.md).
 
-One app, in `web/`. The 3D scene is the app; the tools stand at the left with their names: Analyse, Measure, Layers, Colours, Graphs, Notes. Files and saving are behind the name of the recording. Recordings stay on this
+One app, in `web/`. The 3D scene is the app; the tools stand at the left with their names: Analyse, Places, Layers, Colours, Graphs, Notes. Files and saving are behind the name of the recording. Recordings stay on this
 computer. Recorded files are never changed: what you add lies beside them as `NAME.stetho.json`.
 
 Installed program for Windows: see [BUILD.md](BUILD.md). From source: `python tools/stetho_web.py`, then http://localhost:8737.
@@ -14,15 +14,15 @@ recordings played back as if live. Other cameras and microphones: UNVERIFIED.
 
 | Area | What it does |
 |---|---|
-| Example | Built in, last in the list of recordings, and open at the very first start. Can be hidden, and comes back under UI, Settings. Every recording in the list has a small picture: from its camera, or else drawn from its heat, its sound places or the line of its microphone. A pump room with a hissing pipe joint and a knocking bearing, 12 s. `tools/example` renders its pictures. Computed, not measured, and it says so in the picture and in the report |
+| Example | Built in, last in the list of recordings, and open at the very first start. Slide it to the left, or press Delete, to hide it; Undo, or UI, Settings, brings it back. On a phone the same slide shows Delete behind a recording, with Undo until the app starts again. Every recording in the list has a small picture: from its camera, or else drawn from its heat, its sound places or the line of its microphone. A pump room with a hissing pipe joint and a knocking bearing, 12 s. `tools/example` renders its pictures. Computed, not measured, and it says so in the picture and in the report |
 | Wall | Camera picture with sound (blue) and heat (warm) as a 3D relief, with lines 3 dB or 1 °C apart |
 | Wave (the floor) | The last 8 s as a landscape. Sound: level by frequency. Heat: hottest pixel of every column |
 | Views | Drag to turn, pinch or scroll to zoom, double tap to go closer. Front: positions are exact. Iso: picture and wave. Top: the wave from above, like a map. Keys 1, 2 and 3 |
 | Sound, Mix, Heat | Tap a word, or drag from one to the other: only sound, both in full, only heat, or anything between. It rests softly at the three words. The nearer side is measured; in the middle that is heat, marks also give the sound, and both time lines show. While both are seen, both colour scales show. While you listen, the sound gets fainter towards heat, down to nothing. With one device only its own word can be chosen. Keys: X, Y, comma and full stop |
 | Moments | Labels on the time line: hottest, coldest, loudest, loud, alarms, notes. Tap one to go there, or step through them. Key H goes close |
 | Analyse | Sound: loudest, longest, repeating. Heat: hottest, coldest, warmed first, warmed fastest, cooled fastest. Or all places, or only those both loud and warm. Says what is doubtful |
-| Measure | Points, lines, boxes and circles. Each measures heat and sound at the same place, with highest, lowest, average. The table also says how much of the time the loudest place was inside each one. Boxes can follow a thing |
-| Where the microphone was | With a microphone and no sound camera, Measure has Microphone: tap the picture where it stood. The mark shows its loudness now, is kept with the recording and goes into pictures, videos and the report. Its sound still has no direction. |
+| Places | The whole picture, points, lines, boxes and circles. Each measures heat and sound at the same place: hottest, coldest, average, loudest. Each has switches for what the picture shows of it, and its own alarm. The table also says how much of the time the loudest place was inside each one. Boxes and circles can move with a thing |
+| Where the microphone was | With a microphone and no sound camera, Places has Microphone: tap the picture where it stood. The mark shows its loudness now, is kept with the recording and goes into pictures, videos and the report. Its sound still has no direction. |
 | Alarm | Hotter, colder, or sound above the rest. With only a microphone: above the last 10 s. While live it can record by itself: from a few seconds before until 5 s after the alarm, at most 10 recordings until somebody looks. All are watched at once, whichever layer is in front. Red on the time line, with a beep |
 | Layers | Camera and floor and how strongly they are seen, only a temperature range, only what differs from usual, only inside shapes, sharpen, compare with a moment or with an earlier recording. Highest or lowest so far: every place keeps its value from the start, so at the end the whole recording is one picture. Marks and graphs still measure the moment |
 | Colours | 60 palettes and your own, two palettes at once, steps. Lock: same colours in every recording |
@@ -45,8 +45,8 @@ All keys: press `?`.
 
 ## Mouse and finger
 
-Right click, or press and hold with a finger, opens a ring of icons for that place. The finger can also slide to an icon and
-let go there. Nothing is only in the ring.
+Right click, or press and hold with a finger, opens a small ring of round icons for that place; the name of one shows while it
+is pointed at. The finger can also slide to an icon and let go there. With more than six, the sixth is More. Nothing is only in the ring.
 
 | Place | Ring | Double click |
 |---|---|---|
@@ -165,7 +165,7 @@ Tested with a recording that was moved by 4 pixels and made 2.5 °C warmer in on
 
 1. Recording on a Mac, tried with the devices.
 2. The heat camera on a phone, used for longer than a few seconds. Live on a phone checked for smoothness.
-3. The installed program on Linux.
+3. The installed program on Linux, tried on a Linux PC.
 
 Not to be built: fault names or health scores, leak size, fever check, invented heat detail, absolute dB without a reference.
 
@@ -175,7 +175,7 @@ Not to be built: fault names or health scores, leak size, fever check, invented 
 |---|---|---|
 | Windows | Yes, installed program or browser | Yes, needs ffmpeg |
 | Mac | Yes, started on a Mac mini M1 | The same code as on Windows, with ffmpeg's names for a Mac. UNVERIFIED. The Fotric also needs FTDI's D2XX library there |
-| Linux | Same page, UNVERIFIED | No |
+| Linux | An AppImage, built for 0.9.14 under Ubuntu 24.04 (WSL). Not tried | The same code as on Windows. Not tried |
 | Android | Yes, see `docs/ANDROID.md` | The phone's camera and microphone: tried on an emulator. The heat camera over USB: a short recording on a Pixel 10 Pro, 2026-12-20. The sound camera: not built |
 | iPhone | Same page, UNVERIFIED | No (no WebUSB in Safari, UNVERIFIED) |
 

@@ -16,7 +16,8 @@ import { Editor } from "./edit.js";
 import { Film, FORMATS, PARTS } from "./film.js";
 import { beside as follows, screenOf } from "./beside.js"; // follows: this is the copy that shows the other recording
 import { Pair, against } from "./pair.js";
-import { closeHere, menuOn as openMenus } from "./here.js";
+import { closeHere, openHere, menuOn as openMenus } from "./here.js";
+import * as P from "./places.js";
 import { alpha } from "./looks.js";
 import { dress, onLook, showStyle, startStyle, theme } from "./style.js";
 import { EXAMPLE, SESSION, example } from "./example.js";
@@ -56,7 +57,9 @@ let mix = read("blend", { how: "layers", own: "h * s" }); // how sound and heat 
 let better = 0; // step of BETTER
 let shapes = [], selected = null, tool = null, made = 0; // things drawn on a layer, see analysis.js
 let micAt = null; // where a microphone without a sound camera stood: { u, v, layer }. Its sound has no place of its own.
-let alarm = { hi: null, lo: null, clear: null, beep: false, record: false, where: "" };
+let alarm = { ...P.NONE, beep: false, record: false }; // of the whole picture. Each place has its own; Beep and Record go for all
+let whole = read("whole", { hot: localStorage.getItem("hot-marks") === "1", cold: localStorage.getItem("hot-marks") === "1", loud: true }); // what is marked of the whole picture. Hot and cold are off until asked for: they move about all the time
+let opened = null; // in the Places panel: null is the list, "whole" the whole picture, or a place
 let filter = { lo: null, hi: null, moved: false, inside: false, style: 0, cut: true }; // what of the heat picture is seen
 let fixed = read("scale", { on: false, lo: 18, hi: 40, sound: null }); // the same colours for the same value, in every recording
 if (fixed.on && fixed.range) ({ range } = fixed);
@@ -102,7 +105,7 @@ async function open(name, get, title = name.split("/").pop(), carry = null, fres
     rec.again = { get, title };
     Object.assign(rec, { pictures, shots });
     if (sound) soundFacts();
-    if (heat) heat.frames.forEach((f, i) => heatRow(i));
+    if (heat) { emissive(heat); heat.frames.forEach((f, i) => heatRow(i)); }
     stage.layers.floor.texture.needsUpdate = true;
     $("name").textContent = title;
     const facts = [`${rec.duration.toFixed(1)} s`], still = heat ? heat.frozen.reduce((a, v) => a + v, 0) : 0;
@@ -175,7 +178,7 @@ function begin(name, info, sound, heat, duration, streams = {}) {
   Object.assign(rec, { zero: null, zeroAt: null, kind: sound ? "sound" : "heat" });
   $("r-compare").ariaPressed = false;
   Object.assign(filter, { lo: null, hi: null, moved: false, inside: false }); syncFilter();
-  alarm = { ...alarm, hi: null, lo: null, clear: null, where: "" };
+  alarm = { ...alarm, ...P.NONE }; opened = null;
   film.load(null);
   Object.assign(stage.look, { picture: 1, heat: heat && sound ? 0.7 : 1, sound: 0.85, floor: 1, spread: 0 });
   Object.assign(faded, stage.look);
@@ -234,6 +237,30 @@ function focus(kind, at = STOPS[kind]) {
   syncLayers(); syncColours(); syncMix(); layout(); if (!busy) resize(true);
 }
 
+// Emissivity, done here and not in the camera. Radiation goes with the 4th power of the absolute temperature (Stefan-Boltzmann):
+// the camera's reading counts as from a black body; part of what it saw was the reflected room. All the °C in the app come from
+// slope and offset, so the curve is fitted as a straight line over the temperatures of this recording (in Live: 10 to 70 °C).
+const emis = read("emissivity", { e: 1, t: 20 }), KELVIN = 273.15;
+const trueC = c => { const room = (emis.t + KELVIN) ** 4; return Math.max(((c + KELVIN) ** 4 - (1 - emis.e) * room) / emis.e, 1) ** 0.25 - KELVIN; };
+function emissive(h) {
+  if (!h) return;
+  h.base ||= { slope: h.slope, offset: h.offset };
+  const { slope, offset } = h.base, c = v => v * slope + offset, known = !rec?.live && h.hi > h.lo;
+  let a = known ? c(h.lo) : 10, b = known ? c(h.hi) : 70;
+  if (b - a < 4) { a -= 2; b += 2; }
+  const k = (trueC(b) - trueC(a)) / (b - a);
+  h.slope = slope * k; h.offset = trueC(a) + (offset - a) * k;
+}
+function syncEmis() { $("emis").value = emis.e.toFixed(2); $("emis-t").value = emis.t; }
+$("surface").onchange = () => {
+  const e = +$("emis").value, t = +$("emis-t").value;
+  if (e >= 0.6 && e <= 1) emis.e = e; if (Number.isFinite(t) && t >= -40 && t <= 200) emis.t = t;
+  syncEmis(); localStorage.setItem("emissivity", JSON.stringify(emis));
+  if (!rec?.heat) return;
+  emissive(rec.heat); if (rec.rows) { rec.rows.fill(0); rec.heat.frames.forEach((f, i) => heatRow(i)); }
+  cache = new WeakMap(); shown = ""; lanes = null; stage.layers.floor.texture.needsUpdate = true; dirty = true;
+};
+syncEmis();
 // Floor of heat: the hottest pixel of every column, °C, one row per 1/25 s.
 function heatRow(i) {
   const h = rec.heat, f = h.frames[i], row = Math.round(h.times[i] * 25);
@@ -268,10 +295,11 @@ function use(s) {
   s = A.tidy(s);
   align = { ...(s.align || read("align", ALIGN)) };
   rec.aligned = !!s.align;
-  shapes = (s.shapes || []).filter(x => rec[x.layer]);
+  const slot = opened?.slot, up = P.upgrade((s.shapes || []).filter(x => rec[x.layer]), s.alarm);
+  shapes = up.shapes;
   shapes.forEach((x, i) => { if (shapes.findIndex(y => y.slot === x.slot) < i) x.slot = SLOTS.find(n => !shapes.some(y => y.slot === n)) ?? x.slot; }); // from when each layer had its own
   made = s.made || shapes.length; notes = s.notes || []; micAt = rec.sound?.alone && s.micAt && rec[s.micAt.layer] ? s.micAt : null;
-  alarm = { ...alarm, ...s.alarm };
+  alarm = { ...alarm, ...up.alarm }; if (slot) opened = shapes.find(x => x.slot === slot) || null; // the same place after Undo
   film.load(s.film);
   tracks = s.tracks || {}; trimmed = T.tidyTrim(s.trim, rec.duration);
   if (s.heard && s.heard !== heard && (rec.streams.sound && ["aimed", "mic"].includes(s.heard) || rec.streams[s.heard]?.kind === "audio")) heard = s.heard;
@@ -532,14 +560,17 @@ function updateHeat(dt) {
     shown = key;
     filterHeat(l, i, f);
     const spot = (p, c) => ({ u: (p % D.TW + 0.5) / D.TW, v: (Math.floor(p / D.TW) + 0.5) / D.TH, c });
-    if (z) { const s = A.stats(f.keys(), p => f[p] - z[p]); views.heat = { cold: spot(s.atMin, s.min * slope), hot: spot(s.atMax, s.max * slope) }; }
+    // With Show on, the hottest and coldest point are those of what is shown: the rest is hidden, and so not looked at.
+    const mask = l.mask.image.data, kept = filter.lo !== null || filter.hi !== null || filter.moved || filter.inside && shapes.some(s => !flatType(s)), keys = kept ? [...f.keys()].filter(p => mask[p] >= 128) : f.keys();
+    if (kept) { const s = keys.length ? A.stats(keys, z ? p => f[p] - z[p] : p => f[p]) : null; views.heat = s && (z ? { cold: spot(s.atMin, s.min * slope), hot: spot(s.atMax, s.max * slope) } : { cold: spot(s.atMin, celsius(s.min)), hot: spot(s.atMax, celsius(s.max)) }); }
+    else if (z) { const s = A.stats(f.keys(), p => f[p] - z[p]); views.heat = { cold: spot(s.atMin, s.min * slope), hot: spot(s.atMax, s.max * slope) }; }
     else { const s = soFar() && A.stats(f.keys(), p => f[p]), [a, b] = s ? [s.min, s.max] : h.range[i]; views.heat = { cold: spot(f.indexOf(a), celsius(a)), hot: spot(f.indexOf(b), celsius(b)) }; }
   }
   l.uniforms.uSpan.value.set(lo, hi);
   l.uniforms.uContour.value = hi - lo > 40 ? 5 : 1; // °C between lines
   l.uniforms.uFine.value = better > 0; l.uniforms.uStyle.value = filter.style; l.uniforms.uCut.value = filter.cut;
   l.uniforms.uTime.value += dt;
-  const on = !rec.zero && !alarm.where;
+  const on = !rec.zero;
   l.uniforms.uAlarm.value.set(on && alarm.lo !== null ? alarm.lo : -1e9, on && alarm.hi !== null ? alarm.hi : 1e9);
   if (rec.kind === "heat") {
     const u = stage.layers.floor.uniforms, [a, b] = rec.zero ? absolute() : [lo, hi];
@@ -547,7 +578,7 @@ function updateHeat(dt) {
     u.uMap.value.set(1 / (b - a), -a / (b - a));
     u.uKeep.value.set(filter.lo === null ? -9 : (filter.lo - a) / (b - a), filter.hi === null ? 9 : (filter.hi - a) / (b - a));
   }
-  return on && (alarm.lo !== null || alarm.hi !== null) && !$("alert").hidden;
+  return on && (alarm.lo !== null || alarm.hi !== null) && rings.has(null);
 }
 
 // Sound and heat as one picture, for every cell of the heat picture, from what both layers show now.
@@ -617,7 +648,7 @@ function updateColours() {
 let stills = null;
 function stood() {
   const h = rec.heat; if (!h) return [];
-  if (stills?.h !== h || stills.n !== h.frames.length) stills = { h, n: h.frames.length, list: A.periods(h.frames.length, i => h.times[i], i => h.frozen[i]).filter(([a, b]) => b - a >= 0.2) };
+  if (stills?.h !== h || stills.n !== h.frames.length) stills = { h, n: h.frames.length, list: A.periods(h.frames.length, i => h.times[i], i => h.frozen[i], 0.6).filter(([a, b]) => b - a >= 0.5) }; // short stops close together are one
   return stills.list;
 }
 // 0 dB: the loudest point of the recording, or with locked colours the same level in every recording.
@@ -635,10 +666,21 @@ function also(p) {
   const f = g.frames[clamp(indexAt(layer === "heat" ? rec.heat.times : rec.sound.mapTime, now), 0, g.frames.length - 1)];
   return q && f ? `, ${show(g.real(g.get(f)(Math.floor(q.v * g.h) * g.w + Math.floor(q.u * g.w))), layer)}` : "";
 }
-// The sound inside a mark, beside its temperature.
-function heardIn(s) {
-  const i = indexNear(now, "sound"), v = views.sound.quiet || !cellsOn(s, i, "sound").length ? NaN : statsAt(s, i, "sound")?.[stat(s, "sound")];
-  return Number.isFinite(v) ? `, ${show(v, "sound")}` : "";
+// What a place measures now, as text: hot, cold, avg and loud, without what is not there.
+function valuesOf(s) {
+  const out = {}, put = (k, v, layer) => { if (Number.isFinite(v)) out[k] = show(v, layer); };
+  if (rec.heat && count("heat")) {
+    if (s === "whole") { put("hot", views.heat?.hot.c, "heat"); put("cold", views.heat?.cold.c, "heat"); if (opened === "whole") { const f = heatShown(frameNow()), z = rec.zero, g = grid("heat"); put("avg", g.real(A.stats(f.keys(), z ? p => f[p] - z[p] : p => f[p]).avg), "heat"); } } else {
+      const i = indexNear(now, "heat"), v = cellsOn(s, i, "heat").length ? statsAt(s, i, "heat") : null;
+      if (v) { put("hot", v.max, "heat"); put("cold", v.min, "heat"); put("avg", v.avg, "heat"); }
+    }
+  }
+  if (rec.sound && count("sound")) {
+    const i = indexNear(now, "sound");
+    if (s === "whole") put("loud", rec.sound.peak[i] > 0 ? dB(rec.sound.peak[i] / loud()) : NaN, "sound");
+    else if (!rec.sound.alone && !views.sound.quiet && cellsOn(s, i, "sound").length) put("loud", statsAt(s, i, "sound")?.max, "sound");
+  }
+  return out;
 }
 // Both values at a place of the heat picture.
 function valuesAt(p) { const g = grid("heat"), f = onWall("heat"); return show(g.real(g.get(f)(Math.floor(p.v * g.h) * g.w + Math.floor(p.u * g.w)))) + also(p); }
@@ -688,10 +730,8 @@ function series(s, layer = rec.kind) {
   }
   return c;
 }
-const said = (v, more = "", word = "") => Number.isFinite(v) ? word + show(v) + more : more.slice(2) || (rec.kind === "sound" ? "no clear sound" : "no value");
-// Highest, average or lowest: a choice for each layer, so a coldest place is not read at its quietest spot too.
-const stat = (s, layer = rec.kind) => s.type === "point" ? "max" : layer === "heat" ? s.show : s.heard ?? (s.layer === "sound" ? s.show : "max");
-const WORD = { max: () => rec.kind === "sound" ? "loudest" : "hottest", min: () => rec.kind === "sound" ? "quietest" : "coldest", avg: () => "average" };
+// The one value of a place for graphs and the time line.
+const stat = (s, layer = rec.kind) => s.type === "point" || layer === "sound" ? "max" : P.main(s.marks);
 const colourOf = s => SERIES[s.slot];
 
 // ---------- marks: drawn over the scene, in pictures and in videos ----------
@@ -725,16 +765,16 @@ function drawMarks(g, k = 1, edit = false) {
   };
   const down = fromTop(); // the pictures are only an edge: no marks on them
   if (!down) {
-  if (!double && blended()) {
+  if (!double && blended() && whole.loud) {
     const m = sound.quiet ? null : views.mix, p = stage.onScreen(m?.u ?? 0.04, m?.v ?? 0.05, "heat");
     if (!p.behind && sound.quiet && !rec.sound.alone) label(p.x - 14 * k, p.y + 34 * k, "No clear sound now"); else if (!p.behind && m?.c > 0.25) { ring(p, 13); label(p.x, p.y, `${recipe().duo ? "Warm and loud" : "Strongest"}, ${valuesAt(m)}`); }
   }
-  if (!double && !blended() && rec.sound && seen.sound > 0.05) sound.list.slice(0, rec.kind === "sound" ? 4 : 1).forEach((p, i) => {
+  if (!double && !blended() && whole.loud && rec.sound && seen.sound > 0.05) sound.list.slice(0, rec.kind === "sound" ? 4 : 1).forEach((p, i) => {
     const at = stage.onScreen((p.c + 0.5) / D.COLS, (p.r + 0.5) / D.ROWS, "sound");
     if (at.behind) return;
     ring(at, i ? 8 : 13); label(at.x, at.y, i ? p.v > sound.list[0].v * 0.89 ? "As loud" : `${dB(sound.list[0].v / p.v).toFixed(0)} dB quieter` : `Loudest${$("average").value === "hold" ? " so far" : ""}, ${sound.contrast.toFixed(0)} dB above the rest`);
   });
-  if (!double && !blended() && heat && rec.heat && seen.heat > 0.05) for (const [m, n] of soFar() ? [soFar() === "max" ? [heat.hot, "Hottest so far,"] : [heat.cold, "Coldest so far,"]] : rec.kind === "heat" ? [[heat.hot, "Hot"], [heat.cold, "Cold"]] : [[heat.hot, "Hot"]]) {
+  if (!double && !blended() && heat && rec.heat && seen.heat > 0.05) for (const [m, n] of soFar() ? [soFar() === "max" ? [heat.hot, "Hottest so far,"] : [heat.cold, "Coldest so far,"]] : [whole.hot && [heat.hot, "Hot"], whole.cold && [heat.cold, "Cold"]].filter(Boolean)) {
     if (stage.layers.heat.mask.image.data[Math.floor(m.v * D.TH) * D.TW + Math.floor(m.u * D.TW)] < 128) continue; // filtered out
     const at = stage.onScreen(m.u, m.v, "heat");
     if (!at.behind) { ring(at, 8); label(at.x, at.y, `${n} ${rec.zero && m.c > 0 ? "+" : ""}${m.c.toFixed(1)} °C`); }
@@ -754,12 +794,14 @@ function drawMarks(g, k = 1, edit = false) {
     if (s.type === "point") ring(line[0], on ? 9 : 7, colourOf(s), true);
     else {
       for (const [w, ink] of [[on ? 6.5 : 5, "rgba(0,0,0,.7)"], [on ? 3.5 : 2, colourOf(s)]]) { g.strokeStyle = ink; g.lineWidth = w * k; g.beginPath(); for (const p of line) g.lineTo(p.x, p.y); g.stroke(); }
-      for (const [m, up] of [[v.atMax, 1], [v.atMin, -1]]) if (m && !double) { const p = stage.onScreen(m.u, m.v, rec.kind); g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - 5 * k, p.y - 9 * k * up); g.lineTo(p.x + 5 * k, p.y - 9 * k * up); g.closePath(); g.stroke(); g.fill(); }
+      for (const [m, up] of rec.kind === "sound" ? [[s.marks.loud && v.atMax, 1]] : [[s.marks.hot && v.atMax, 1], [s.marks.cold && v.atMin, -1]]) if (m && !double) { const p = stage.onScreen(m.u, m.v, rec.kind); g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - 5 * k, p.y - 9 * k * up); g.lineTo(p.x + 5 * k, p.y - 9 * k * up); g.closePath(); g.stroke(); g.fill(); }
       if (on) for (const p of c.ends) { g.fillStyle = "#fff"; g.strokeStyle = colourOf(s); g.lineWidth = 3 * k; g.beginPath(); g.arc(p.x, p.y, 6.5 * k, 0, 7); g.fill(); g.stroke(); }
     }
     const top = line.reduce((m, p) => p.y < m.y ? p : m);
-    const told = double && against(measured(s, rec.kind), twin.other.measured(shapes.indexOf(s), rec.kind), unit()) || (!cellsOn(s, i).length ? (rec.both && heardIn(s).slice(2)) || `outside the ${rec.kind} picture` : s.type === "point" ? said(v.max, also(onto(a, s.layer, rec.kind))) : said(v[stat(s)], rec.both && !tight ? heardIn(s) : "", WORD[stat(s)]() + " "));
-    label(top.x, top.y, `${s.name}  ${told}`, colourOf(s));
+    const point = s.type === "point", { loud: heard, ...warm } = valuesOf(s), inside = cellsOn(s, i).length;
+    const told = double && against(measured(s, rec.kind), twin.other.measured(shapes.indexOf(s), rec.kind), unit()) || P.told(s.marks, { ...rec.kind === "heat" || point ? warm : {}, ...rec.kind === "sound" || rec.both || point ? { loud: heard } : {} }, { point })
+      || (!inside ? `outside the ${rec.kind} picture` : rec.kind === "sound" && s.marks.loud && !heard ? "no clear sound" : "");
+    label(top.x, top.y, told ? `${s.name}  ${told}` : s.name, colourOf(s));
   }
   const mic = micAt && rec.sound?.alone && !double && look[micAt.layer] > 0.05 && stage.onScreen(micAt.u, micAt.v, micAt.layer);
   if (mic && !mic.behind) { // a microphone, standing where it stood
@@ -774,7 +816,7 @@ function drawMarks(g, k = 1, edit = false) {
     FOUND[f.kind][1].forEach((c, s) => { g.strokeStyle = c; g.lineWidth = 4 * k; g.beginPath(); g.arc(p.x, p.y, r, Math.PI * (s + 0.5), Math.PI * (s + 1.5)); g.stroke(); });
     g.textAlign = "center"; g.lineWidth = 4 * k; g.strokeStyle = "rgba(0,0,0,.8)"; g.strokeText(n + 1, p.x, p.y + k); g.fillStyle = "#fff"; g.fillText(n + 1, p.x, p.y + k); g.textAlign = "left";
   });
-  if (!double && rec.heat && seen.heat > 0.05 && stood().some(([a, b]) => now >= a && now <= b)) { const p = stage.onScreen(0.04, 0.05, "heat"); if (!p.behind) label(p.x - 14 * k, p.y + 34 * k, "Heat picture stands still"); }
+  if (!double && rec.heat && seen.heat > 0.05 && stood().some(([a, b]) => now >= a && now <= b + 0.4)) { const p = stage.onScreen(0.04, 0.05, "heat"); if (!p.behind) label(p.x - 14 * k, p.y + 34 * k, "Heat picture stands still"); }
   for (const l of later) draw(...l);
   }
   if (stage.raise > 0.6 && look.floor > 0.05) {
@@ -891,11 +933,11 @@ function rehome(s, to) {
 function addShape(type, { layer = rec.kind, ...a }) {
   const free = SLOTS.find(n => !shapes.some(s => s.slot === n));
   if (!free) { say("Seven shapes is the most. Delete one first."); return null; }
-  const s = { type, a: { ...a }, b: { ...a }, layer, name: `${NAMES[type]} ${++made}`, slot: free, from: indexNear(now, layer), show: "max", follow: false };
-  shapes.push(s); selected = s; newest = { s, t: performance.now() }; lanes = null; dirty = true;
+  const s = { type, a: { ...a }, b: { ...a }, layer, name: `${NAMES[type]} ${++made}`, slot: free, from: indexNear(now, layer), marks: { ...P.MARKS }, alarm: { ...P.NONE }, follow: false };
+  shapes.push(s); selected = seenAs = s; newest = { s, t: performance.now() }; lanes = null; dirty = true;
   return s;
 }
-function removeShape(s) { if (!shapes.includes(s)) return; shapes.splice(shapes.indexOf(s), 1); if (selected === s) selected = null; if (alarm.where === s.name) alarm.where = ""; forget(s); syncAlarm(); keep(); }
+function removeShape(s) { if (!shapes.includes(s)) return; shapes.splice(shapes.indexOf(s), 1); if (selected === s) selected = null; if (opened === s) opened = null; forget(s); syncAlarm(); keep(); }
 function pickTool(t) {
   if (t && film.on) return;
   if (t && small()) pop(null);
@@ -966,7 +1008,7 @@ for (const n of ["pointerup", "pointercancel"]) addEventListener(n, e => {
   down = null;
   if (grab) {
     const { s, fresh, still } = grab;
-    if (still) { grab = null; stage.controls.enabled = true; dirty = true; return; }
+    if (still) { grab = null; stage.controls.enabled = true; dirty = true; if (!$("p-measure").hidden && opened !== s) openPlace(s); return; } // a click on it shows it in the panel
     if (fresh && s.type !== "point" && Math.hypot(s.a.u - s.b.u, s.a.v - s.b.v) < 0.02) { const u = clamp(s.a.u, 0.1, 0.89), v = clamp(s.a.v, 0.134, 0.865); s.a = { u: u - 0.1, v: v - 0.1333 }; s.b = { u: u + 0.1, v: v + 0.1333 }; } // only a tap
     s.from = indexNear(now, s.layer);
     if (fresh) { say(""); if (!e.shiftKey) pickTool(null); }
@@ -987,27 +1029,22 @@ menuOn($("view"), (x, y, e) => {
   if (!rec || !count() || aligning || busy || tool) return [];
   if (film.on) return [["keyframe", film.data.keys.includes(film.sel) ? "Another keyframe after this one" : "Add keyframe from this view", () => { film.add(); film.refresh(); }, false, "Keyframe"], ["caption", "Add caption", () => film.caption(), false, "Caption"]];
   const q = here({ clientX: x, clientY: y }), p = reached(q), s = hit(q, e.pointerType === "touch" ? 20 : 9)?.s, make = type => () => { const n = addShape(type, p); if (n && type !== "point") { n.a = { u: clamp(p.u - 0.08, 0, 0.84), v: clamp(p.v - 0.107, 0, 0.78) }; n.b = { u: n.a.u + 0.16, v: n.a.v + 0.213 }; if (type === "line") n.a.v = n.b.v = p.v; } keep(); };
-  if (s) { selected = s; dirty = true; return [["find", `Closer to ${s.name}`, () => closeUp(), false, "Closer"], rec.heat && ["alarm", "Warn about this place only", () => { alarm.where = s.name; alarmChanged(); pop("r-measure"); }, false, "Alarm"], ["trash", `Delete ${s.name}`, () => removeShape(s), false, "Delete"]]; }
-  return [...(p ? [["point", "Measure here", make("point"), false, "Point"], ["line", "Line here", make("line"), false, "Line"], ["box", "Box here", make("box"), false, "Box"], ["ellipse", "Circle here", make("ellipse"), false, "Circle"], ["find", "Go closer here", () => { stage.zoomTo(p.u, p.v, p.layer); markView(""); dirty = true; }, false, "Closer"]] : []), ["whole", "Whole picture from the front", () => view("front"), false, "Whole"], ...(rec.live ? [] : momentMenu().slice(1))];
+  if (s) { selected = s; dirty = true; return [["find", `Closer to ${s.name}`, () => closeUp(), false, "Closer"], ["measure", `Open ${s.name}`, () => openPlace(s), false, "Open"], ["alarm", `Alarm for ${s.name}`, () => openPlace(s, true), false, "Alarm"], "-", ["trash", `Delete ${s.name}`, () => removeShape(s), false, "Delete"]]; }
+  return [...(p ? [["point", "Measure here", make("point"), false, "Point"], ["line", "Line here", make("line"), false, "Line"], ["box", "Box here", make("box"), false, "Box"], ["ellipse", "Circle here", make("ellipse"), false, "Circle"], ["find", "Go closer here", () => { stage.zoomTo(p.u, p.v, p.layer); markView(""); dirty = true; }, false, "Closer"], "-"] : []), ["whole", "Whole picture from the front", () => view("front"), false, "Whole"], ...(rec.live ? [] : momentMenu().slice(1))];
 });
 
-// The bar for the selected shape.
-let barred = null;
+// The bar for the selected place: its name, more about it, and away with it. The panel has all of this too.
+let barred = null, seenAs = null; // seenAs: what was selected when the panel last looked
 function drawBar() {
-  const s = selected && shapes.includes(selected) && !film.on && !grab ? selected : null;
+  const s = selected && shapes.includes(selected) && !film.on && !grab && $("p-measure").hidden ? selected : null;
   $("bar").hidden = !s;
   if (barred === s) return;
   barred = s;
-  if (!s) return;
-  $("s-name").value = s.name; $("s-show").value = stat(s); $("s-show").hidden = s.type === "point";
-  $("s-follow").hidden = flatType(s); $("s-follow").ariaPressed = s.follow;
-  $("s-dot").style.background = colourOf(s);
-  for (const o of $("s-show").options) o.textContent = WORD[o.value]().replace(/^./, c => c.toUpperCase());
+  if (s) { $("s-name").value = s.name; $("s-dot").style.background = colourOf(s); }
 }
-$("s-name").oninput = e => { if (alarm.where === selected.name) alarm.where = e.target.value; selected.name = e.target.value; syncAlarm(); lanes = null; dirty = true; keep(); };
-$("s-show").onchange = e => { selected[rec.kind === "sound" ? "heard" : "show"] = e.target.value; lanes = null; dirty = true; keep(); };
-$("s-follow").onclick = () => { const s = selected; settle(s); s.follow = !s.follow; $("s-follow").ariaPressed = s.follow; keep(); };
-$("s-zoom").onclick = () => closeUp();
+function rename(s, name) { s.name = name; lanes = null; listed = ""; dirty = true; keep(); }
+$("s-name").oninput = e => rename(selected, e.target.value);
+$("s-open").onclick = () => openPlace(selected);
 $("s-del").onclick = () => removeShape(selected);
 function closeUp(size = 0.3) {
   const s = selected && shapeAt(selected, indexNear(now, selected.layer)), main = views.sound.list[0];
@@ -1060,14 +1097,22 @@ async function matchVideo(s, other) {
   return { fit: f.fit, x: f.x, y: f.y, size: f.size, angle: f.angle, pull: f.pull ? A.CORNERS.map(([x, y]) => { const c = A.through(m, ...A.through(frame, x, y)), q = A.through(back, ...c); return [q[0] - x, q[1] - y]; }) : null };
 }
 // Finds the alignment from something warm that moves: what is warm in the heat picture against what changed in the camera picture.
+// What Automatic compares: the whole recording, or in Live the last seconds, taken as they are now.
+function alignSource(W, H) {
+  const h = rec.heat;
+  if (!rec.live) return { h, has: t => !!cameraAt(t + 0.02), picture: t => { const { s, i } = cameraAt(t + 0.02); return wallPicture(s, i, pictureMatrix(s), W, H); } };
+  const shots = rec.recent.slice(), s = { pictures: shots.map(x => x.b), ratio: rec.camera }, m = A.pictureAt(null, rec.camera), gone = rec.gone;
+  const near = t => { let best = -1, d = 0.12; shots.forEach((x, i) => { const e = Math.abs(x.t - gone - t); if (e < d) { d = e; best = i; } }); return best; };
+  return { h: { frames: h.frames.slice(), times: h.times.slice(), frozen: h.frozen.slice(), range: h.range.slice(), hi: h.hi }, has: t => near(t) >= 0, picture: t => wallPicture(s, near(t), m, W, H) };
+}
 async function autoAlign(quiet = false) {
-  const r = rec, h = r.heat, W = 160, H = 120, mid = D.median(h.range.map(x => x[0])), warm = mid + (h.hi - mid) * 0.5, soft = (h.hi - mid) * 0.18;
+  const r = rec, W = 160, H = 120, from = alignSource(W, H), h = from.h, mid = D.median(h.range.map(x => x[0])), warm = mid + (h.hi - mid) * 0.5, soft = (h.hi - mid) * 0.18;
   const share = h.frames.map(f => { let k = 0; for (let p = 0; p < f.length; p += 7) if (f[p] > warm) k++; return k / (f.length / 7); });
   const thin = (list, most) => { const step = Math.max(1, Math.ceil(list.length / most)); return list.filter((_, i) => i % step === 0); };
-  const all = [...h.frames.keys()].filter(i => cameraAt(h.times[i] + 0.02)), good = thin(all.filter(i => share[i] > 0.01 && share[i] < 0.35 && !h.frozen[i]), 30);
+  const all = [...h.frames.keys()].filter(i => from.has(h.times[i])), good = thin(all.filter(i => share[i] > 0.01 && share[i] < 0.35 && !h.frozen[i]), 30);
   if (good.length < 6) { if (!quiet) alignText("Automatic needs something warm that moves, such as a hand."); return; }
   if (!quiet) alignText("Comparing what is warm with what moves in the camera picture...");
-  const picture = t => { const { s, i } = cameraAt(t + 0.02); return wallPicture(s, i, pictureMatrix(s), W, H); };
+  const picture = from.picture;
   const calm = all.filter(i => share[i] < 0.0005), back = [];
   for (const i of thin(calm.length > 20 ? calm : all, 21)) back.push(await picture(h.times[i]));
   const still = new Uint8Array(W * H * 4), v = new Uint8Array(back.length);
@@ -1093,13 +1138,13 @@ const howTo = () => "";
 function syncAlign() {
   document.querySelectorAll("[data-corner]").forEach(b => { b.ariaPressed = b.dataset.corner === corner; });
   document.querySelectorAll("[data-place]").forEach(b => { b.ariaPressed = b.dataset.place === layerOn; b.disabled = !lies(b.dataset.place); });
-  $("al-flat").hidden = !placeNow().pull; $("al-auto").hidden = layerOn === "sound" || !!rec?.live; // it compares moments of a whole recording
+  $("al-flat").hidden = !placeNow().pull; $("al-auto").hidden = layerOn === "sound" || !!rec?.live && layerOn !== "heat"; // in Live it compares the last seconds
   document.querySelector("[data-place]").parentElement.hidden = Object.keys(WHAT).filter(lies).length < 2;
 }
 // Which one is moved. The one under it is seen through it.
 function chooseLayer(l) {
   layerOn = l; gripped = null; fingers.clear();
-  const { look } = stage, part = 1.05 - $("al-fade").value / 100;
+  const { look } = stage, part = $("al-fade").value / 100;
   look.heat = l === "heat" ? part : rec.heat ? 0.5 : 0; look.sound = l === "sound" ? part : 0; // sound lies on the very things that the others are put on
   if (rec.heat && rec.sound) slide(l === "sound" ? 0.5 : 1);
   syncAlign(); alignText(howTo()); dirty = true;
@@ -1115,7 +1160,7 @@ function setAligning(on, cancel = false, l = null) {
   }
   aligning = on; fingers.clear(); gripped = null;
   stage.flat(on); $("align-bar").hidden = !on;
-  if (on) { $("al-fade").value = 55; $("al-lines").ariaPressed = false; chooseLayer(l); stage.go("front"); markView("front"); }
+  if (on) { $("al-fade").value = 50; $("al-lines").ariaPressed = false; chooseLayer(l); stage.go("front"); markView("front"); }
   else {
     filter.style = unaligned.style; stage.look.heat = unaligned.heat; stage.look.sound = unaligned.sound;
     const moved = JSON.stringify(align) !== JSON.stringify(unaligned.align);
@@ -1165,7 +1210,7 @@ $("align-2").onclick = () => setAligning(true);
 $("done").onclick = () => setAligning(false);
 $("cancel").onclick = () => setAligning(false, true);
 $("al-auto").onclick = async () => {
-  if (!hasCamera()) { alignText("Automatic needs the camera picture in the recording."); return; }
+  if (rec.live ? !rec.recent?.length : !hasCamera()) { alignText(rec.live ? "Automatic needs the camera picture." : "Automatic needs the camera picture in the recording."); return; }
   $("al-auto").disabled = true;
   try {
     if (layerOn === "heat") await autoAlign();
@@ -1180,12 +1225,13 @@ $("al-auto").onclick = async () => {
   } catch (e) { alignText(`Could not align: ${e.message}`); } finally { $("al-auto").disabled = false; }
 };
 document.querySelectorAll("[data-corner]").forEach(b => { b.onclick = () => { corner = b.dataset.corner; syncAlign(); alignText(howTo()); dirty = true; }; });
-$("al-fade").oninput = e => { const part = 1.05 - e.target.value / 100; if (layerOn === "sound") stage.look.sound = part; else stage.look.heat = part; dirty = true; };
+$("al-fade").oninput = e => { const part = e.target.value / 100; if (layerOn === "sound") stage.look.sound = part; else stage.look.heat = part; dirty = true; };
 $("al-lines").onclick = () => { const on = filter.style !== 2; filter.style = on ? 2 : 0; $("al-lines").ariaPressed = on; dirty = true; };
 $("al-flat").onclick = () => { putPlace({ ...placeNow(), pull: null }); syncAlign(); dirty = true; };
 
 // ---------- sound and heat as one picture ----------
 $("m-how").replaceChildren(new Option("One over the other", "layers"), ...Object.entries(FORMULAS).map(([k, f]) => new Option(f.duo ? f.name : `${f.name}: ${f.text}`, k)), new Option("Own formula", "own"));
+
 const keepMix = () => { localStorage.setItem("blend", JSON.stringify(mix)); dirty = true; };
 function syncMix() {
   const own = mix.how === "own", wrong = own && ownFormula().wrong, t = $("m-text"), dot = c => { const i = document.createElement("i"); i.style.background = c; return i; };
@@ -1327,7 +1373,8 @@ function colourBar(g, name, x, y, w, h) { // high end at the top
   g.fillStyle = c; g.fillRect(x, y, w, h);
 }
 // The lines on the heat scale that can be dragged, besides its two ends.
-const scaleLines = () => rec.zero ? [] : [["flo", filter.lo, SEEN], ["fhi", filter.hi, SEEN], ["hi", alarm.hi, ALARM], ["lo", alarm.lo, ALARM], ["split", tone.dual ? tone.split : null, SPLIT]].filter(x => x[1] !== null);
+const aimed = () => selected && shapes.includes(selected) ? selected.alarm : alarm; // the limits on the scale: of the selected place, or of the whole picture
+const scaleLines = () => rec.zero ? [] : [["flo", filter.lo, SEEN], ["fhi", filter.hi, SEEN], ["hi", aimed().hi, ALARM], ["lo", aimed().lo, ALARM], ["split", tone.dual ? tone.split : null, SPLIT]].filter(x => x[1] !== null);
 // Both colour scales show while sound and heat are both in the picture, each in its own colours. The other one, or null.
 const second = () => { const n = rec.kind === "sound" ? "heat" : "sound"; return stage.blend === 0 && rec[n] && count(n) && stage.shown(n) > 0.05 ? n : null; };
 function drawScale() {
@@ -1378,7 +1425,7 @@ drag("scale", (y, H, e) => {
 }, (s, y, H) => {
   if (rec.kind === "sound") { range = clamp(Math.round((y - PAD) / (H - 2 * PAD) * 30), 3, 30); return; }
   const [lo, hi] = limits(), c = lo + clamp((H - PAD - y) / (H - 2 * PAD), 0, 1) * (hi - lo), gap = 0.5;
-  if (s.line) { if (s.line === "split") tone.split = c; else if (s.line[0] === "f") { filter[s.line.slice(1)] = Math.round(c * 10) / 10; syncFilter(); } else { alarm[s.line] = Math.round(c * 10) / 10; syncAlarm(); } return; }
+  if (s.line) { if (s.line === "split") tone.split = c; else if (s.line[0] === "f") { filter[s.line.slice(1)] = Math.round(c * 10) / 10; syncFilter(); } else { aimed()[s.line] = Math.round(c * 10) / 10; syncAlarm(); } return; }
   const at = [...span()];
   at[s.edge] = s.edge ? Math.max(c, at[0] + gap) : Math.min(c, at[1] - gap);
   rec.span = at;
@@ -1401,10 +1448,10 @@ menuOn($("scale"), (x, y) => {
   if (!rec || busy || !count()) return [];
   const free = !fixed.on;
   if (rec.kind === "sound") return [...(free ? STEPS.map(n => ["loud", `Colours for the loudest ${n} dB`, () => { range = n; dirty = true; keep(); }, range === n, `${n} dB`]) : []), lockItem()];
-  const r = $("scale").getBoundingClientRect(), [lo, hi] = limits(), c = Math.round((lo + clamp((r.bottom - PAD - y) / (r.height - 2 * PAD), 0, 1) * (hi - lo)) * 2) / 2, warn = (n, v) => () => { alarm[n] = v; alarmChanged(); };
+  const r = $("scale").getBoundingClientRect(), [lo, hi] = limits(), c = Math.round((lo + clamp((r.bottom - PAD - y) / (r.height - 2 * PAD), 0, 1) * (hi - lo)) * 2) / 2, a = aimed(), who = a === alarm ? "" : `${selected.name}: `, W = who ? "warn" : "Warn", warn = (n, v) => () => { a[n] = v; alarmChanged(); };
   if (rec.zero) return [["fit", "Fit the recording", () => { rec.span = null; dirty = true; }, false, "All"], ["fit", "Fit this moment", fitNow, false, "Now"], ["compare", "Temperatures again", compare, true, "Compare"]];
-  return [...(free ? [["fit", "Fit the colours to the whole recording", () => { rec.span = null; dirty = true; keep(); }, !rec.span, "All"], ["fit", "Fit the colours to this moment", fitNow, false, "Now"]] : []), lockItem(),
-    ["alarm", `Warn above ${c.toFixed(1)} °C`, warn("hi", c), false, `> ${c.toFixed(1)}°`], ["alarm", `Warn below ${c.toFixed(1)} °C`, warn("lo", c), false, `< ${c.toFixed(1)}°`], (alarm.hi !== null || alarm.lo !== null) && ["close", "No warnings", () => { alarm.hi = alarm.lo = null; alarmChanged(); }, false, "No alarm"]];
+  return [...(free ? [["fit", "Fit the colours to the whole recording", () => { rec.span = null; dirty = true; keep(); }, !rec.span, "All"], ["fit", "Fit the colours to this moment", fitNow, false, "Now"]] : []), lockItem(), "-",
+    ["alarm", `${who}${W} above ${c.toFixed(1)} °C`, warn("hi", c), false, `> ${c.toFixed(1)}°`], ["alarm", `${who}${W} below ${c.toFixed(1)} °C`, warn("lo", c), false, `< ${c.toFixed(1)}°`], (a.hi !== null || a.lo !== null) && ["close", who ? `${who}no warnings` : "No warnings", () => { a.hi = a.lo = null; alarmChanged(); }, false, "No alarm"]];
 });
 menuOn($("lock"), () => !rec || busy ? [] : [lockItem(), fixed.on && ["fit", "Lock to the range of this recording", () => $("k-fit").click(), false, "This one"], rec.zero && ["compare", "Temperatures again", compare, true, "Compare"]]);
 
@@ -1462,10 +1509,18 @@ function drawLane(g, kind, W, top, low) { // one layer between these heights
   g.textAlign = "left"; g.fillStyle = alpha(LANE, 0.82); g.fillRect(6, top + 3, g.measureText(text).width + 12, 18); g.fillStyle = SOFT; g.fillText(text, 12, top + 12);
 }
 
+// Nothing open: the time line as it will be, empty.
+function emptyTime(g, W, H) {
+  const low = H - 20, mid = Math.round(low / 2);
+  g.globalAlpha = 0.5; g.font = FONT; g.textBaseline = "middle"; g.textAlign = "left";
+  for (const [top, end, name] of [[0, mid - 2, "Temperature"], [mid + 1, low, "Loudness"]]) { g.fillStyle = LANE; g.beginPath(); g.roundRect(0, top, W, end - top, 8); g.fill(); g.fillStyle = SOFT; g.fillText(name, 12, top + 12); }
+  g.globalAlpha = 1;
+}
 function drawTime() {
   if (document.body.classList.contains("sheeted")) return; // under a tool on a phone
   const [g, W, H] = fit($("time"));
-  if (!rec || W < 60) return;
+  if (W < 60) return;
+  if (!rec) { emptyTime(g, W, H); return; }
   const key = `${W}x${H}x${devicePixelRatio}x${LANE}${FONT}x${rec.live ? count() >> 2 : 0}x${JSON.stringify(alarm)}x${stage.focus}x${film.on}x${editing}`;
   if (lanes?.key !== key) lanes = { key, canvas: drawLanes(W, H) };
   g.drawImage(lanes.canvas, 0, 0, W, H);
@@ -1733,7 +1788,7 @@ async function goLive(use) {
   if (rec?.live) { rec.live = false; layout(); lanes = null; dirty = true; }
   await list();
   const item = end?.name && items.find(x => x.name === end.name);
-  if (item && !end.error) { say("Opening...", "wait"); await openServed(item, drawn, true); if (front !== null && !silent()) slide(front); }
+  if (item && !end.error) { say("Processing...", "wait"); await openServed(item, drawn, true); if (front !== null && !silent()) slide(front); }
 }
 // An alarm can press Record while everything is only shown. It looks at what comes, not at what is drawn, so it also works behind other windows.
 const guard = { ready: true, since: 0, last: 0, made: 0, at: 0 }, MOST = 10; // recordings made by themselves, then a person has to look
@@ -1741,15 +1796,15 @@ function watchOver() {
   const t = performance.now();
   if (!alarm.record || !live || !rec?.live || t - guard.at < 80) return;
   guard.at = t;
-  const bad = ["heat", "sound"].some(k => armed(k) && count(k) && broken(count(k) - 1, k));
+  const bad = ["heat", "sound"].filter(k => armed(k) && count(k)).map(k => broken(count(k) - 1, k)).filter(Boolean).join(", ");
   if (bad) { guard.since ||= t; guard.last = t; } else guard.since = 0;
   if (!rec.look) { if (live.guard && !live.told && t - guard.last > 5000) { live.told = true; post("api/live/stop"); } return; }
   if (!bad && t - guard.last > 1000) guard.ready = true;
   if (!bad || !guard.ready || t - guard.since < 200 || $("n-go").disabled || document.activeElement?.matches("#p-measure input[type=number]")) return; // a number is just being typed
-  guard.ready = false; live.guard = true; $("n-go").click();
+  guard.ready = false; guard.why = bad; live.guard = true; $("n-go").click();
 }
 async function caught(name) { // what it recorded is in the list, and it goes on
-  const body = JSON.stringify({ version: 1, shapes, made, alarm, notes: [{ t: Math.max(0.01, caughtAt), text: "Alarm" }] });
+  const body = JSON.stringify({ version: 1, shapes, made, alarm, notes: [{ t: Math.max(0.01, caughtAt), text: `Alarm: ${guard.why}`.slice(0, 200) }] });
   await list(); if (phone) phone.keep(name, body); else await fetch(place(name), { method: "POST", headers: { "Content-Type": "application/json", "X-Stethotherm": "1" }, body }).catch(() => {});
   const item = items.find(x => x.name === name);
   if (!rec?.live) return;
@@ -1773,7 +1828,7 @@ function liveFrame(kind, body) {
     const has = x => info.parts.includes(x), max = keeping ? info.seconds_max : AHEAD, room = max + 2, mic = info.streams?.length;
     if (keeping && info.band) info.band = band; // it may have been moved since
     begin("live", info, has("sound") ? new D.SoundStream(info, Math.ceil(room * info.sample_rate / 200) * 200) : mic ? new D.MicStream(RATE, room * RATE) : has("heat") ? null : D.noSound(RATE, room), has("heat") ? new D.HeatStream() : null, max);
-    Object.assign(rec, { live: true, look: !keeping, gone: 0, begun: performance.now(), loading: false });
+    Object.assign(rec, { live: true, look: !keeping, gone: 0, begun: performance.now(), loading: false }); emissive(rec.heat);
     if (seen) { ({ shapes, made, alarm } = seen); rec.aligned = seen.aligned; film.app.apply({ ...seen, t: 0, at: seen.both === couple() ? seen.at : stage.at }); markView(seen.view); }
     $("name").textContent = keeping ? "Recording" : "Live";
     if (keeping) { caughtAt = before; rec.before = before; live.saving = true; picking = false; openMics(false); }
@@ -1790,13 +1845,15 @@ function liveFrame(kind, body) {
     if (rec.gram.update(s.mic, s.n) && rec.kind === "sound") stage.layers.floor.texture.needsUpdate = true;
   } else if (kind === 5 && rec.heat) {
     const view = new DataView(body.buffer, body.byteOffset, body.byteLength), t = view.getFloat64(0, true) - rec.gone;
-    { const lag = (performance.now() - rec.begun) / 1000 - rec.gone - t; perf.low = Math.min(perf.low, lag); perf.lag = Math.max(perf.lag, lag - perf.low); } // later than the quickest one
+    { const lag = (performance.now() - rec.begun) / 1000 - rec.gone - t; perf.low = Math.min(perf.low, lag); rec.low = Math.min(rec.low ?? Infinity, lag); perf.lag = Math.max(perf.lag, lag - perf.low); } // later than the quickest one
     rec.heat.push(view, 8, 8 + 2 * D.TW * D.TH, t);
     heatRow(rec.heat.frames.length - 1);
     if (!rec.sound) now = clamp(t, 0, rec.duration);
     if (rec.kind === "heat") stage.layers.floor.texture.needsUpdate = true;
   } else if (kind === 3) {
     const r = rec;
+    const at = (performance.now() - r.begun) / 1000 - (Number.isFinite(r.low) ? r.low : 0), shots = r.recent ||= []; // for Automatic: the heat picture's time
+    if (!shots.length || at - shots.at(-1).t >= 0.1) { shots.push({ t: at, b: body.slice() }); while (shots[0].t < at - 12) shots.shift(); }
     createImageBitmap(new Blob([body.slice()], { type: "image/jpeg" })).then(b => { if (r.newest && r.newest !== held) r.newest.close(); r.newest = b; dirty = true; }, () => {});
     if (r.sound?.none) now = Math.min(r.sound.until((performance.now() - r.begun) / 1000 - r.gone).time, r.duration);
   }
@@ -1838,7 +1895,7 @@ function layout() {
   $("freq").hidden = !rec || film.on || silent() || (small() || low()) && !heard; off("freq", !heard);
   $("scale").hidden = $("under").hidden = !rec || film.on || silent(); $("zero").hidden = $("m-zero").hidden = rec?.kind !== "sound" && !rec?.both; $("m-mic").hidden = !rec?.sound?.alone || rec.live || !(rec.heat || rec.pictures.length); $("trust").hidden = rec?.kind !== "heat"; document.documentElement.style.setProperty("--under", rec?.both ? "124px" : "84px");
   // The tools stay in their places too.
-  $("rail").hidden = small() && (!rec || aligning); off("rail", aligning);
+  $("rail").hidden = small() && aligning; off("rail", aligning);
   for (const id of ["r-measure", "r-show", "r-colours", "r-graphs"]) $(id).disabled = !rec;
   for (const id of ["r-find", "r-notes"]) $(id).disabled = still;
   if (twin) for (const id of ["r-find", "r-graphs", "r-notes"]) $(id).disabled = true; // they are about one recording
@@ -1993,22 +2050,49 @@ function syncBefore() { // the others that have heat
   s.value = typeof rec?.zeroAt === "string" ? rec.zeroAt : ""; s.parentElement.hidden = !others.length;
 }
 
-// Is the alarm of this layer broken at frame i? Both layers are watched, whichever is in front. Returns what to say, or "".
-function broken(i, kind = rec.kind) {
-  if (kind === "sound") return alarm.clear !== null && (rec.sound.over || rec.sound.contrast)[i] >= alarm.clear ? `Sound ${alarm.clear} dB above ${rec.sound.over ? "usual" : "the rest"} or more` : "";
-  const s = alarm.where && shapes.find(x => x.name === alarm.where);
+// Who watches a layer: null is the whole picture, then every place with a limit. A microphone cannot tell one place from another.
+const alarmOf = s => s ? s.alarm : alarm;
+const watchers = kind => !rec?.[kind] || kind === "heat" && rec.zero ? [] : [null, ...shapes].filter(s => kind === "heat" ? alarmOf(s).hi !== null || alarmOf(s).lo !== null : alarmOf(s).clear !== null && !(s && rec.sound.alone));
+const sets = n => +n.toFixed(1); // a limit without needless zeros
+// Is the alarm of one of them broken at frame i? Returns what to say, or "".
+function brokenBy(s, i, kind) {
+  const a = alarmOf(s), name = s ? `${s.name} ` : "";
   if (s && s === grab?.s) return ""; // being changed
-  const c = s && series(s, "heat"), [lo, hi] = c ? [c.min[i], c.max[i]] : rec.heat.range[i], where = s ? `${s.name} ` : "";
-  return alarm.hi !== null && celsius(hi) > alarm.hi ? `${where}over ${alarm.hi.toFixed(1)} °C` : alarm.lo !== null && celsius(lo) < alarm.lo ? `${where}under ${alarm.lo.toFixed(1)} °C` : "";
+  if (kind === "sound") {
+    if (!s) return (rec.sound.over || rec.sound.contrast)[i] >= a.clear ? `Sound ${a.clear} dB above ${rec.sound.over ? "usual" : "the rest"} or more` : "";
+    return dB(series(s, "sound").max[i] / rec.sound.peak[i]) + rec.sound.contrast[i] >= a.clear ? `${name}${a.clear} dB above the rest or more` : "";
+  }
+  const c = s && series(s, "heat"), [lo, hi] = c ? [c.min[i], c.max[i]] : rec.heat.range[i];
+  return a.hi !== null && celsius(hi) > a.hi ? `${name}over ${sets(a.hi)} °C` : a.lo !== null && celsius(lo) < a.lo ? `${name}under ${sets(a.lo)} °C` : "";
 }
-const armed = (kind = rec.kind) => !!rec[kind] && (kind === "sound" ? alarm.clear !== null : !rec.zero && (alarm.hi !== null || alarm.lo !== null));
+// Both layers are watched, whichever is in front.
+const broken = (i, kind = rec.kind) => watchers(kind).map(s => brokenBy(s, i, kind)).filter(Boolean).join(", ");
+const armed = (kind = rec.kind) => watchers(kind).length > 0;
 const alarms = (kind = rec.kind) => armed(kind) ? A.periods(count(kind), i => timeOf(i, kind), i => broken(i, kind)) : [];
-let beeped = 0;
+let beeped = 0, ringing = "";
+const rings = new Set(); // whose alarm is broken now; null: of the whole picture
+// The bell: how many times an alarm was broken, red while it is. Every stretch is worked out again at most twice a second.
+const rung = { key: "", at: 0, list: [] };
+function rungNow(t) {
+  const key = JSON.stringify([rec.name, alarm, !!rec.zero, shapes.map(s => [s.name, s.alarm])]);
+  if (key === rung.key && t - rung.at < 500) return rung.list;
+  rung.key = key; rung.at = t;
+  rung.list = ["heat", "sound"].filter(k => armed(k) && count(k)).flatMap(k => watchers(k).flatMap(s => A.periods(count(k), i => timeOf(i, k), i => brokenBy(s, i, k)).map(([a, b]) => ({ a, b, kind: k, text: brokenBy(s, indexNear(a, k), k) })))).sort((x, y) => x.a - y.a);
+  return rung.list;
+}
 function watch(t) {
-  const text = ["heat", "sound"].filter(k => armed(k) && count(k)).map(k => broken(indexNear(now, k), k)).filter(Boolean).join(", ");
-  $("alert").hidden = !text;
+  const on = !!rec && ["heat", "sound"].some(k => armed(k) && count(k)), bell = $("alert");
+  rings.clear();
+  const text = on ? ["heat", "sound"].filter(k => count(k)).flatMap(k => watchers(k).map(s => { const told = brokenBy(s, indexNear(now, k), k); if (told) rings.add(s); return told; })).filter(Boolean).join(", ") : "";
+  if (text && text !== ringing) $("alert-say").textContent = `Alarm: ${text}`;
+  ringing = text;
+  bell.hidden = !on;
+  if (!on) return;
+  const n = rungNow(t).length, label = text ? `Alarm now: ${text}. Broken ${n} ${n === 1 ? "time" : "times"}` : `Alarm: broken ${n} ${n === 1 ? "time" : "times"}`;
+  bell.classList.toggle("now", !!text);
+  if (bell.lastChild.textContent !== (n ? String(n) : "")) bell.lastChild.textContent = n ? n : "";
+  if (bell.ariaLabel !== label) { bell.ariaLabel = label; bell.title = label; }
   if (!text) return;
-  if ($("alert").textContent !== text) $("alert").textContent = text;
   if (alarm.beep && (playing || rec.live) && t - beeped > 700) {
     beeped = t; audio ??= new AudioContext();
     const o = audio.createOscillator(), v = audio.createGain();
@@ -2016,6 +2100,15 @@ function watch(t) {
     o.connect(v).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.2);
   }
 }
+// A tap on the bell lists every time it was broken, the newest first. In a recording a line goes there.
+$("alert").onclick = e => {
+  if (!rec) return;
+  const list = rungNow(performance.now()).slice(-30).reverse(), end = Math.max(...["heat", "sound"].filter(k => count(k)).map(k => timeOf(count(k) - 1, k)));
+  const when = ({ a, b }) => rec.live ? (end - b < 0.5 ? "Now" : `${Math.round(end - a)} s ago`) : b - a >= 0.3 ? `${a.toFixed(1)} to ${b.toFixed(1)} s` : `At ${a.toFixed(1)} s`;
+  const r = $("alert").getBoundingClientRect();
+  openHere(r.left + r.width / 2, r.bottom + 4, [...(list.length ? list.map(x => ["alarm", `${when(x)}: ${x.text.replace(/^./, c => c.toUpperCase())}`, () => { if (!rec.live) { play(false); seek(x.a); } }, rec.live ? end - x.b < 0.5 : now >= x.a && now <= x.b + 0.2]) : [["alarm", "Not broken yet", () => {}]]), "-",
+    ["measure", "Alarm settings", () => openPlace(null, true)]], !e.detail, false);
+};
 
 // ---------- labels on the time line ----------
 // The strongest moment of the strongest second. Sound without a clear place does not count.
@@ -2057,7 +2150,7 @@ function tellMoment(m, e) {
 let toldAt = 0;
 // An icon for each label, notes with their words. What does not fit beside the ones before it becomes a dot.
 function placeMoments() {
-  const host = $("moments"), W = host.clientWidth, off = !rec || rec.live || film.on || editing || !count(), key = off ? "" : JSON.stringify([rec.name, W, FONT, MOMENT.sound, trimmed, rec.heat?.times[0], notes, alarm, !rec.zero, shapes.length, $("quiet").value]);
+  const host = $("moments"), W = host.clientWidth, off = !rec || rec.live || film.on || editing || !count(), key = off ? "" : JSON.stringify([rec.name, W, FONT, MOMENT.sound, trimmed, rec.heat?.times[0], notes, alarm, !rec.zero, shapes.map(s => s.alarm), $("quiet").value]);
   if (key !== placedFor) {
     placedFor = key; moments = off ? [] : findMoments();
     host.replaceChildren(...moments.map(m => {
@@ -2104,21 +2197,21 @@ function lookAt(m) {
 const step = way => { if (film.on) { film.jump(way); return; } const m = way > 0 ? moments.find(x => x.t > now + 0.05) : moments.findLast(x => x.t < now - 0.05); if (m) visit(m); };
 
 const usual = n => { const [lo, hi] = rec?.heat?.frames.length ? absolute() : [15, 40]; return Math.round({ hi: lo + (hi - lo) * 0.8, lo: lo + (hi - lo) * 0.05, clear: 10 }[n]); }; // a first value for an alarm
+const goal = () => opened && opened !== "whole" ? opened.alarm : alarm; // whose limits the panel shows
 function syncAlarm() {
-  for (const n of ["hi", "lo", "clear"]) { $("a-" + n).checked = alarm[n] !== null; if (document.activeElement !== $("v-" + n)) $("v-" + n).value = alarm[n] ?? ""; $("v-" + n).placeholder = usual(n); }
+  const a = goal(), place = a !== alarm;
+  for (const n of ["hi", "lo", "clear"]) { $("a-" + n).checked = a[n] !== null; if (document.activeElement !== $("v-" + n)) $("v-" + n).value = a[n] ?? ""; $("v-" + n).placeholder = usual(n); }
   $("a-beep").checked = alarm.beep; $("a-record").checked = alarm.record; $("a-record-of").hidden = !records();
-  off("a-heat", !rec?.heat); off("a-sound", !rec?.sound);
-  $("a-where").replaceChildren(new Option("Whole picture", ""), ...shapes.map(s => new Option(s.name, s.name)));
-  $("a-where").value = alarm.where;
+  off("a-heat", !rec?.heat); off("a-sound", !rec?.sound); $("a-sound").hidden = place && !!rec?.sound?.alone;
+  $("a-title").textContent = place ? "Alarm for this place" : "Alarm for the whole picture";
 }
 const alarmChanged = () => { lanes = null; dirty = true; syncAlarm(); layout(); keep(); };
 for (const n of ["hi", "lo", "clear"]) {
-  $("a-" + n).onchange = e => { alarm[n] = e.target.checked ? usual(n) : null; alarmChanged(); };
-  $("v-" + n).oninput = e => { if (Number.isFinite(e.target.valueAsNumber)) { alarm[n] = e.target.valueAsNumber; alarmChanged(); } };
+  $("a-" + n).onchange = e => { goal()[n] = e.target.checked ? usual(n) : null; alarmChanged(); };
+  $("v-" + n).oninput = e => { if (Number.isFinite(e.target.valueAsNumber)) { goal()[n] = e.target.valueAsNumber; alarmChanged(); } };
 }
 $("a-beep").onchange = e => { alarm.beep = e.target.checked; keep(); };
 $("a-record").onchange = e => { alarm.record = e.target.checked; keep(); if (live) prepare(); };
-$("a-where").onchange = e => { alarm.where = e.target.value; alarmChanged(); };
 
 // ---------- filters and the fixed scale ----------
 const first = n => { const [lo, hi] = absolute(); return Math.round(n === "lo" ? (lo + hi) / 2 : hi); };
@@ -2134,7 +2227,7 @@ for (const n of ["lo", "hi"]) {
   $("h-" + n).oninput = e => { if (Number.isFinite(e.target.valueAsNumber)) { filter[n] = e.target.valueAsNumber; filtered(); } };
 }
 $("g-moved").onchange = e => { filter.moved = e.target.checked; filtered(); };
-$("g-inside").onchange = e => { filter.inside = e.target.checked; if (filter.inside && !shapes.some(s => !flatType(s))) say("Draw a box or circle first."); filtered(); };
+$("g-inside").onchange = e => { filter.inside = e.target.checked; if (filter.inside && !shapes.some(s => !flatType(s))) say("No boxes or circles yet. The whole picture shows until there is one."); filtered(); };
 $("g-cut").onchange = e => { filter.cut = e.target.checked; filtered(); };
 document.querySelectorAll("[data-style]").forEach(b => { b.onclick = () => { filter.style = +b.dataset.style; filtered(); }; });
 const only = (lo, hi) => { Object.assign(filter, { lo, hi }); filtered(); };
@@ -2216,36 +2309,113 @@ function wearHigh() { for (const k in HIGH) if (highs[k]) document.documentEleme
 }
 document.querySelectorAll("[data-film]").forEach(b => { b.onclick = () => { openModes(false); if ($("toast-do").hidden) say(""); if (b.dataset.film === "pair") setPair(true); else if (twin && !b.dataset.film) setPair(false); else if (b.dataset.film === "edit") setEdit(true); else if (b.dataset.film) setFilm(true); else if (film.on) setFilm(false); else setEdit(false); }; });
 $("r-better").onclick = enhance; $("r-compare").onclick = compare;
-// The shapes on the picture, with what they measure now.
+// ---------- the Places panel ----------
 let listed = "";
 const measured = (s, k) => { if (!s || !rec[k] || !count(k)) return NaN; const i = indexNear(now, k); return cellsOn(s, i, k).length ? statsAt(s, i, k)?.[stat(s, k)] ?? NaN : NaN; };
 // How loud the microphone is now, against the loudest of the recording.
 const micLevel = () => { const v = rec.sound.peak[indexNear(now, "sound")]; return v > 0 ? show(dB(v / loud()), "sound") : "quiet"; };
-function micItem() {
-  const d = document.createElement("div"), b = document.createElement("div"), x = document.createElement("button"), i = document.createElement("i"), n = document.createElement("span"), v = document.createElement("small");
-  d.className = "item"; b.className = "go"; i.className = "mic"; n.textContent = "Microphone"; b.append(i, n, v);
-  x.className = "round"; x.ariaLabel = x.title = "Remove the microphone"; x.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>'; x.onclick = () => { micAt = null; listed = ""; keep(); dirty = true; };
-  d.append(b, x); return d;
+const icon = n => `<svg aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const make = (tag, cls = "", text = "") => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
+const put = (e, text) => { if (e.textContent !== text) e.textContent = text; };
+const MARK = { hot: ["hottest", "Hottest"], cold: ["coldest", "Coldest"], avg: ["values", "Average"], loud: ["loud", "Loudest"] };
+const marksOf = s => s === "whole" ? whole : s.marks, called = s => s === "whole" ? "Whole picture" : s.name;
+// What can be marked: heat where there is heat, loud where a sound has a place. A point has one temperature.
+const canMark = (s, k) => k === "loud" ? !!rec.sound && !rec.sound.alone : !!rec.heat && (k === "hot" || s === "whole" ? k !== "avg" : s.type !== "point");
+function mark(s, k) {
+  const m = marksOf(s); m[k] = !m[k];
+  if (s === "whole") localStorage.setItem("whole", JSON.stringify(whole)); else { lanes = null; keep(); }
+  dirty = true;
 }
+// s: a place, "whole" or null for the list. alarm: at its alarm.
+function openPlace(s, alarm = false) {
+  opened = s; selected = seenAs = s === "whole" ? null : s; listed = "";
+  if ($("p-measure").hidden) pop("r-measure");
+  listShapes(); resize();
+  const fold = $(s ? "pl-alarm" : "alarms"); if (alarm) fold.open = true;
+  if (alarm) fold.scrollIntoView({ block: "nearest" }); else $("p-measure").scrollTop = 0;
+  dirty = true;
+}
+function placeRow(s) {
+  const d = make("div", "pl"), go = make("button", "go"), dot = make("i", s === "whole" ? "whole" : ""), n = make("span"), name = make("span", "", called(s)), marks = make("span", "tg");
+  if (s !== "whole") dot.style.background = colourOf(s);
+  name.insertAdjacentHTML("beforeend", icon("alarm")); n.append(name, make("small")); go.append(dot, n); go.onclick = () => openPlace(s);
+  for (const k of ["hot", "cold", "loud"]) {
+    const b = make("button"); b.dataset.mark = k; b.innerHTML = icon(MARK[k][0]); b.ariaLabel = b.title = `${MARK[k][1]}: ${called(s)}`; b.hidden = !shownMark(k); b.classList.toggle("none", !canMark(s, k));
+    b.onclick = () => mark(s, k); marks.append(b);
+  }
+  d.append(go, marks); return d;
+}
+const shownMark = k => k === "loud" ? !!rec.sound && !rec.sound.alone : !!rec.heat; // a column of the list
+function micItem() {
+  const d = make("div", "pl"), go = make("div", "go"), n = make("span"), x = make("button", "round");
+  n.append(make("span", "", "Microphone"), make("small")); go.append(make("i", "mic"), n);
+  x.ariaLabel = x.title = "Remove the microphone"; x.innerHTML = icon("trash"); x.onclick = () => { micAt = null; listed = ""; keep(); dirty = true; };
+  d.append(go, x); return d;
+}
+const lineOf = s => { // the values in the list
+  if (twin?.ready && s !== "whole") return ["heat", "sound"].filter(k => rec[k] && count(k)).map(k => against(measured(s, k), twin.other.measured(shapes.indexOf(s), k), unit(k))).filter(Boolean).join("\n") || "no value now";
+  const v = valuesOf(s), m = marksOf(s), heat = s.type === "point" ? v.hot : s === "whole" || m.hot && m.cold ? v.hot && `${v.cold.replace(/ °C$/, "")} to ${v.hot}` : v[m.hot ? "hot" : m.cold ? "cold" : m.avg ? "avg" : "hot"];
+  return [heat, v.loud].filter(Boolean).join(", ") || "no value now";
+};
 function listShapes() {
   if ($("p-measure").hidden || !rec) return;
-  const key = JSON.stringify([shapes.map(s => [s.name, s.slot]), shapes.indexOf(selected), !!micAt]), host = $("shapes");
-  if (key !== listed) {
+  if (opened && opened !== "whole" && !shapes.includes(opened)) opened = null;
+  if (selected !== seenAs) { seenAs = selected; if (selected) opened = selected; else if (opened !== "whole") opened = null; } // tapped on the picture
+  const all = ["whole", ...shapes], key = JSON.stringify([rec.name, opened === "whole" || shapes.indexOf(opened), shapes.map(s => [s.name, s.slot, s.type]), !!micAt, !!rec.heat, !!rec.sound?.alone, P.watches(alarm), shapes.map(s => P.limits(s.alarm)), P.limits(alarm)]), fresh = key !== listed;
+  if (fresh) {
     listed = key;
-    host.replaceChildren(...shapes.map(s => {
-      const d = document.createElement("div"), b = document.createElement("button"), x = document.createElement("button"), i = document.createElement("i"), n = document.createElement("span"), v = document.createElement("small");
-      d.className = "item"; b.className = "go"; b.ariaPressed = s === selected; i.style.background = colourOf(s); n.textContent = s.name; b.append(i, n, v);
-      b.onclick = () => { selected = selected === s ? null : s; dirty = true; };
-      x.className = "round"; x.ariaLabel = x.title = `Delete ${s.name}`; x.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>'; x.onclick = () => { removeShape(s); dirty = true; };
-      d.append(b, x); return d;
-    }), ...micAt ? [micItem()] : []);
+    const was = $("place").hidden;
+    $("places").hidden = !!opened; $("place").hidden = !opened;
+    if (opened) placePage(); else {
+      $("shapes").replaceChildren(...all.map(placeRow), ...micAt ? [micItem()] : []);
+      for (const h of document.querySelectorAll("#pl-heads [data-head]")) h.hidden = !shownMark(h.dataset.head);
+      listAlarms();
+    }
+    syncAlarm();
+    if (was !== $("place").hidden && small()) resize(false);
   }
-  if (micAt) { const at = host.lastChild.querySelector("small"), told = micLevel(); if (at.textContent !== told) at.textContent = told; }
-  shapes.forEach((s, n) => {
-    const told = ["heat", "sound"].filter(k => rec[k] && count(k)).map(k => { const v = measured(s, k); return twin?.ready && against(v, twin.other.measured(n, k), unit(k)) || (Number.isFinite(v) ? show(v, k) : ""); }).filter(Boolean).join(twin ? "\n" : ", ") || "no value now", at = host.children[n].querySelector("small");
-    if (at.textContent !== told) at.textContent = told;
+  if (opened) { showPage(); return; }
+  if (micAt) put($("shapes").lastChild.querySelector("small"), micLevel());
+  all.forEach((s, n) => {
+    const d = $("shapes").children[n], m = marksOf(s), bell = d.querySelector(".go svg"), a = s === "whole" ? alarm : s.alarm;
+    put(d.querySelector("small"), lineOf(s));
+    for (const b of d.querySelectorAll("[data-mark]")) b.ariaPressed = m[b.dataset.mark];
+    bell.classList.toggle("on", P.watches(a)); bell.classList.toggle("now", rings.has(s === "whole" ? null : s));
   });
+  for (const b of $("alarm-list").querySelectorAll("button")) b.classList.toggle("now", rings.has(b.of));
 }
+// Every alarm that is set, in the list.
+function listAlarms() {
+  $("alarm-list").replaceChildren(...[null, ...shapes].filter(s => P.watches(alarmOf(s))).map(s => {
+    const b = make("button", "al"), n = make("span"); b.of = s; b.innerHTML = icon("alarm");
+    n.append(make("span", "", called(s || "whole")), make("small", "", P.limits(alarmOf(s), !s && rec.sound?.over ? "usual" : "the rest"))); b.append(n, make("em", "", "Now"));
+    b.onclick = () => openPlace(s || "whole", true); return b;
+  }));
+}
+// One place, or the whole picture.
+function placePage() {
+  const s = opened, area = s !== "whole", point = s.type === "point";
+  $("pl-dot").hidden = !area; if (area) $("pl-dot").style.background = colourOf(s);
+  $("pl-name").readOnly = !area; if (document.activeElement !== $("pl-name")) $("pl-name").value = called(s);
+  $("pl-zoom").hidden = $("pl-del").hidden = !area; $("pl-follow-of").hidden = !area || flatType(s); $("pl-follow").checked = !!s.follow;
+  for (const b of $("pl-vals").children) {
+    const k = b.dataset.mark, heat = k !== "loud";
+    b.hidden = heat ? !rec.heat || point && k !== "hot" : !rec.sound || area && !!rec.sound.alone;
+    b.disabled = !canMark(s, k); b.querySelector("small").textContent = point ? heat ? "Temperature" : "Loudness" : MARK[k][1];
+  }
+}
+function showPage() {
+  const v = valuesOf(opened), m = marksOf(opened);
+  for (const b of $("pl-vals").children) { const k = b.dataset.mark; put(b.querySelector("b"), v[k] || "none"); b.ariaPressed = !b.disabled && !!m[k]; }
+  $("pl-bell").classList.toggle("on", P.watches(goal())); $("pl-bell").classList.toggle("now", rings.has(opened === "whole" ? null : opened));
+}
+for (const b of $("pl-vals").children) b.onclick = () => mark(opened, b.dataset.mark);
+$("pl-back").onclick = () => openPlace(null);
+$("pl-name").oninput = e => { if (opened !== "whole") rename(opened, e.target.value); };
+$("pl-zoom").onclick = () => { selected = seenAs = opened; closeUp(); };
+$("pl-del").onclick = () => { removeShape(opened); openPlace(null); };
+$("pl-follow").onchange = e => { const s = opened; settle(s); s.follow = e.target.checked; keep(); };
+$("p-measure").addEventListener("toggle", () => { if (small()) resize(false); }, true); // a part that opens makes the sheet higher
 // The same two bars by keyboard: up and down move, with Shift they widen or narrow.
 const bar = (id, change) => { $(id).onkeydown = e => { const way = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (!way || !rec || busy) return; e.preventDefault(); e.stopPropagation(); change(way, e.shiftKey); dirty = true; }; };
 bar("freq", (way, wide) => { const w = band[1] - band[0]; if (wide) setBand(band[0], band[1] + way * 1000); else { const lo = clamp(band[0] + way * 1000, 0, pitchEnd() - w); setBand(lo, lo + w); } if (rec.live) sendBand(); else startSound(); });
@@ -2619,11 +2789,11 @@ wearHigh();
 // ---------- comparing two recordings ----------
 // What both have in common. Each can give it and take it, so it does not matter which of the two was turned or drawn on.
 const picks = [...document.querySelectorAll("#under select, #p-show select, #quiet, #p-show input[type=checkbox]")], valueOf = e => e.type === "checkbox" ? e.checked : e.value;
-const common = () => ({ turn: stage.turn, pose: stage.pose, at: stage.at, look: stage.look, height: stage.height, tone, mix, band, range, filter, better, fixed, shapes: [shapes, made], tool, picks: picks.map(valueOf) });
+const common = () => ({ turn: stage.turn, pose: stage.pose, at: stage.at, look: stage.look, height: stage.height, tone, mix, band, range, filter, better, fixed, whole, shapes: [shapes, made], tool, picks: picks.map(valueOf) });
 const WEAR = {
   turn(v) { stage.turn = v; }, pose(v) { stage.pose = v; if (!follows) markView(""); }, at(v) { mixer.stop(); slide(v); }, look(v) { Object.assign(stage.look, v); syncLayers(); }, height(v) { stage.height = v; syncLayers(); },
   tone(v) { tone = v; syncColours(); }, mix(v) { mix = v; syncMix(); }, band(v) { if (rec.sound) setBand(...v); }, range(v) { range = v; }, filter(v) { Object.assign(filter, v); syncFilter(); }, better(v) { better = v; },
-  fixed(v) { fixed = v; rec.span = null; syncFixed(); }, shapes([list, n]) { selected = null; shapes = list.filter(x => rec[x.layer]); made = n; lanes = null; keep(); }, tool(v) { if (v !== tool) pickTool(v || tool); },
+  fixed(v) { fixed = v; rec.span = null; syncFixed(); }, whole(v) { whole = v; }, shapes([list, n]) { selected = null; shapes = list.filter(x => rec[x.layer]); made = n; lanes = null; keep(); }, tool(v) { if (v !== tool) pickTool(v || tool); },
   picks(v) { picks.forEach((e, i) => { if (e.type === "checkbox") e.checked = v[i]; else e.value = v[i]; }); },
 };
 const wear = v => { for (const k in WEAR) if (k in v) WEAR[k](v[k]); cache = new WeakMap(); dirty = true; };
@@ -2713,7 +2883,7 @@ function reframe() { if (framed !== JSON.stringify(frame())) resize(true); }
 let snapping = false, gliding = 0, snapped = 0;
 function resize(glide = true) {
   if (busy) return;
-  glide &&= !snapping && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  glide &&= !snapping && !matchMedia("(prefers-reduced-motion: reduce)").matches && document.body.classList.contains("sheeted") === !!sheet(); // a tool opening or closing on a phone snaps: nothing slides under it
   if (glide) gliding = performance.now() + 480; else { document.querySelectorAll(".side, #zoom, #under, #mixmap, #rail").forEach(e => e.getAnimations().forEach(a => a.finish())); document.body.classList.add("snap"); clearTimeout(snapped); snapped = setTimeout(() => document.body.classList.remove("snap"), 150); }
   const box = $("view"), was = glide && rec && box.getBoundingClientRect();
   const up = small(), way = `${up}${low()}`; if (way !== posture) { sized = false; posture = way; } // a phone was turned: the picture is fitted anew
@@ -2812,10 +2982,11 @@ function aFrame(t) {
   }
   if (stage.render(dt)) dirty = true;
   nameView();
+  if (!rec) drawTime(); // empty
   if (!rec || !count()) return;
   const g = over();
   if (film.on) { film.follow(); film.over(g, stage.w, stage.h); const f = fit($("film")); film.draw(...f); } else drawMarks(g, 1, true);
-  drawBar(); listShapes(); drawFreq(); drawScale(); drawMixMap(); drawTime(); twin?.draw(); editor.draw(); side.drawn++; watch(t); panels.draw();
+  drawBar(); drawFreq(); drawScale(); drawMixMap(); drawTime(); twin?.draw(); editor.draw(); side.drawn++; watch(t); listShapes(); panels.draw();
   if (rec.live && !rec.look) $("rec").lastElementChild.textContent = `Recording ${now.toFixed(0)} s`;
   $("clock").textContent = film.on ? `${film.v.toFixed(2)} / ${film.length.toFixed(1)} s` : rec.live ? `${now.toFixed(0)} s of ${rec.duration.toFixed(0)} s${rec.before ? `, and ${rec.before.toFixed(0)} s before` : ""}` : `${now.toFixed(2)} / ${rec.duration.toFixed(1)} s`;
 }
@@ -2878,10 +3049,7 @@ async function list() {
     words.append(s, d); b.append(words);
     if (x.parts.includes("video")) b.append(thumb(place(x.name).replace("session", "picture"))); else { const i = thumb(""); b.append(i); drawn.push([x, i]); }
     b.onclick = () => { $("library").close(); openServed(x); };
-    if (!phone) return b;
-    const row = document.createElement("div"), x2 = document.createElement("button");
-    row.className = "kept"; x2.className = "round"; x2.ariaLabel = `Delete ${name} from this phone`; x2.title = "Delete"; x2.innerHTML = '<svg aria-hidden="true"><use href="#i-trash"/></svg>'; x2.onclick = () => sure(`Delete ${name}?`, "It is deleted from this phone.", "Delete", () => removeHere(x));
-    row.append(b, x2); return row;
+    return phone ? behind(b, "Delete", "trash", `Delete ${name} from this phone`, () => removeHere(x)) : b;
   }));
   const none = !items.length;
   if (none) { const p = document.createElement("div"); p.className = "nothing"; p.innerHTML = '<svg aria-hidden="true"><use href="#i-folder"/></svg><span>No recordings</span>'; $("cards").append(p); }
@@ -2901,11 +3069,40 @@ async function drawThumb(x, img) {
   if (thumbs.has(key)) img.src = thumbs.get(key);
 }
 function exampleCard() {
-  const row = document.createElement("div"), hide = document.createElement("button"), card = document.createElement("button"), words = document.createElement("div"), title = document.createElement("strong"), what = document.createElement("span");
+  const card = document.createElement("button"), words = document.createElement("div"), title = document.createElement("strong"), what = document.createElement("span");
   card.className = "card"; card.id = "example"; title.textContent = "Example"; what.textContent = "Computed, not measured"; words.append(title, what); card.append(words, thumb("example/thumb.jpg"));
   card.onclick = () => { $("library").close(); openExample(); };
-  row.className = "kept"; hide.className = "round"; hide.id = "example-hide"; hide.title = "Hide"; hide.ariaLabel = "Hide the example"; hide.innerHTML = '<svg aria-hidden="true"><use href="#i-hide"/></svg>'; hide.onclick = () => sure("Hide the example?", "You can bring it back under UI, Settings.", "Hide", () => showExample(true));
-  row.append(card, hide); return row;
+  return behind(card, "Hide", "hide", "Hide the example", () => showExample(true));
+}
+// Slide a recording to the left and what can be done to it shows behind it: Delete on a phone, Hide on the example.
+// Both say so afterwards with Undo. The Delete key does the same for the one that has the keyboard.
+let swiped = null;
+const shut = row => { if (!row) return; row.style.setProperty("--dx", "0px"); row.classList.remove("open"); row.querySelector(".behind").tabIndex = -1; if (swiped === row) swiped = null; };
+addEventListener("pointerdown", e => { if (swiped && !swiped.contains(e.target)) shut(swiped); }, true);
+function behind(card, word, icon, text, act) {
+  const row = document.createElement("div"), back = document.createElement("button"), wide = () => back.offsetWidth;
+  row.className = "swipe"; back.className = "behind" + (icon === "trash" ? " danger" : ""); back.tabIndex = -1; back.ariaLabel = text;
+  back.innerHTML = `<svg aria-hidden="true"><use href="#i-${icon}"/></svg><span>${word}</span>`;
+  back.onclick = () => { shut(row); act(); };
+  const open = () => { if (swiped && swiped !== row) shut(swiped); row.style.setProperty("--dx", -wide() + "px"); row.classList.add("open"); back.tabIndex = 0; swiped = row; };
+  let start = null, dx = 0, moved = false;
+  card.addEventListener("pointerdown", e => { if (e.button || !e.isPrimary) return; start = [e.clientX, e.clientY, row.classList.contains("open") ? -wide() : 0]; moved = false; dx = start[2]; });
+  card.addEventListener("pointermove", e => {
+    if (!start) return;
+    const mx = e.clientX - start[0], my = e.clientY - start[1];
+    if (!moved) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { start = null; return; } // the list scrolls
+      if (Math.abs(mx) < 10) return;
+      moved = true; card.setPointerCapture(e.pointerId); row.classList.add("moving"); if (swiped && swiped !== row) shut(swiped);
+    }
+    dx = Math.min(0, Math.max(-wide() * 1.3, start[2] + mx)); row.style.setProperty("--dx", dx + "px");
+  });
+  const end = () => { if (!start) return; start = null; row.classList.remove("moving"); if (moved) { if (dx < -wide() / 2) open(); else shut(row); } };
+  card.addEventListener("pointerup", end); card.addEventListener("pointercancel", end);
+  const go = card.onclick;
+  card.onclick = e => { if (moved) { moved = false; return; } if (row.classList.contains("open")) { shut(row); return; } go(e); };
+  card.addEventListener("keydown", e => { if (e.key === "Delete") { e.preventDefault(); act(); } });
+  row.append(back, card); return row;
 }
 list().then(async () => {
   if (follows) { window.side = side; return; }

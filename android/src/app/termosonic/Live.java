@@ -540,8 +540,10 @@ final class Live {
                         asked[i].setClientData(room);
                         good &= asked[i].queue(room);
                     }
-                    double last = now();
-                    while (good && !closed && now() - last < 3) { // it stands still for a moment now and then
+                    double last = now(), begun = last;
+                    boolean any = false;
+                    // It stands still for a moment now and then. Just plugged in, or just let go by another app, it may take several seconds to send its first picture.
+                    while (good && !closed && now() - last < (any ? 3 : 10)) {
                         try {
                             UsbRequest r = line.requestWait(500);
                             if (r == null) break; // it was pulled out
@@ -551,9 +553,10 @@ final class Live {
                             room.get(b, 0, k);
                             room.clear();
                             good = r.queue(room);
-                            if (k > 0) { last = now(); whole.transfer(b, k); }
+                            if (k > 0) { last = now(); any = true; whole.transfer(b, k); }
                         } catch (TimeoutException e) { /* nothing for half a second */ }
                     }
+                    if (!closed) Log.w("live", String.format(Locale.ROOT, "heat camera: %s after %.1f s%s", any ? "nothing more" : "nothing came", now() - begun, good ? "" : ", a transfer could not be asked for"));
                     for (UsbRequest r : asked) r.cancel();
                     line.releaseInterface(part);
                     line.close();

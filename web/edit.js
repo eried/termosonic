@@ -53,7 +53,7 @@ export class Editor {
     const rename = ["note", "Rename", () => { this.naming = s.id; row.classList.add("naming"); name.focus(); name.select(); }, false, "Rename"]; // where the names are left out (a phone), they open for this
     if (this.naming === s.id) { row.classList.add("naming"); requestAnimationFrame(() => name.focus()); } // the rows are made again when the column widens
     name.addEventListener("blur", () => { if (!name.isConnected) return; this.naming = null; row.classList.remove("naming"); });
-    more.onclick = e => { const r = more.getBoundingClientRect(); openHere(r.left + r.width / 2, r.top + r.height / 2, [...this.menu(s), getComputedStyle(name).display === "none" && rename], !e.detail); };
+    more.onclick = e => { const r = more.getBoundingClientRect(); openHere(r.left + r.width / 2, r.top + r.height / 2, [...this.menu(s), getComputedStyle(name).display === "none" && rename], !e.detail, false); };
     row.append(b, name, more); return row;
   }
   menu(s) {

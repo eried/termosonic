@@ -25,7 +25,7 @@ For each system: write yes, no, or what went wrong.
 2. With both devices connected and you present: Live, beside Play. The picture is there before anything is kept. Choose + 10 s before, wait 10 s, Record 20 s, also with the microphone of the laptop. Stop: it is saved and opens, with a note where Record was pressed.
    Then one with only the laptop's camera, and one with only its microphone.
    Pull out the heat camera while live: the others go on. Plug it in: it comes back.
-   Measure, Alarm, Record by itself: knock on the table. It records and goes on being live.
+   Places, Whole picture, Louder by: 10 dB. Then Alarm, Record each alarm: knock on the table. It records and goes on being live.
 3. Remove the program. Your recordings must still be there.
 
 ## Android
