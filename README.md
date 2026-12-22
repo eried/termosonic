@@ -1,5 +1,11 @@
 # Termosonic
 
+[![Version](https://img.shields.io/github/package-json/v/eried/termosonic?filename=app%2Fpackage.json&label=version)](docs/LATEST.md)
+[![Status: alpha](https://img.shields.io/badge/Status-alpha-orange)](https://github.com/eried/termosonic/issues)
+[![Build](https://img.shields.io/github/actions/workflow/status/eried/termosonic/build.yml?branch=main&label=build)](https://github.com/eried/termosonic/actions/workflows/build.yml)
+[![License: Apache 2.0](https://img.shields.io/github/license/eried/termosonic)](LICENSE)
+[![Donate](https://img.shields.io/badge/Donate-PayPal-00457C?logo=paypal&logoColor=white)](https://www.paypal.com/donate/?hosted_button_id=AEB2RPZHNRTKG)
+
 **See heat and sound together.** Record, replay and measure.
 
 ![A hissing pipe joint and a knocking bearing, with the sound of the last seconds as a landscape](docs/pictures/sound.png)
