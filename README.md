@@ -22,9 +22,10 @@ Have one of these, or another? [Contribute](https://github.com/eried/termosonic/
 - **Compare, edit, share.** Two recordings together, extra videos and microphones, an MP4 or a report
 - **Private.** No account, no cloud
 
-| | |
-|---|---|
-| ![Places, each with its own marks and alarm](docs/pictures/places.png) | ![Analyse](docs/pictures/analyse.png) |
+<p>
+  <img src="docs/pictures/places.png" width="40%" alt="Places, each with its own marks and alarm">
+  <img src="docs/pictures/analyse.png" width="40%" alt="Analyse">
+</p>
 
 ## Try it
 
