@@ -315,6 +315,7 @@ export class Film {
     app.busy(true);
     const done = [];
     try {
+      await app.paths(t => { $("x-state").textContent = t; });
       const track = $("x-hear").checked && app.rec.sound ? await this.soundTrack() : null;
       for (const [i, part] of parts.entries()) {
         const bytes = await this.encode(part, w, h, fps, part === "graph" || part === "scale" ? null : track, x => { $("x-bar").value = (i + x) / parts.length; $("x-state").textContent = `${parts.length > 1 ? `File ${i + 1} of ${parts.length}: ` : ""}${PARTS[part]}, ${Math.round(x * 100)} %`; });

@@ -28,22 +28,18 @@ test("shapes cover the right cells, and their numbers are right", () => {
   assert.ok(Number.isNaN(a.stats([1], () => NaN).max));
 });
 
-test("a box follows a warm spot both ways in time, and waits when there is none", () => {
-  const w = 64, h = 48, spot = cx => { const f = new Uint16Array(w * h).fill(100); if (cx !== null) for (let y = 20; y < 26; y++) for (let x = cx - 3; x < cx + 3; x++) f[y * w + x] = 1000; return f; };
-  const frames = Array.from({ length: 40 }, (_, i) => spot(12 + i)), box = { type: "box", a: { u: 27 / w, v: 18 / h }, b: { u: 37 / w, v: 28 / h } };
-  const path = a.follow(box, frames, 20, w, h, 30);
-  assert.deepEqual(path[20], [0, 0]);
-  for (const i of [0, 10, 39]) { const m = a.moved(box, path[i]), mid = (m.a.u + m.b.u) / 2 * w; near(mid, 12 + i, 1.6); }
-  const still = a.follow(box, [spot(32), spot(null), spot(null)], 0, w, h, 30);
-  near(still[2][0], 0); near(still[2][1], 0);
-});
-
-test("tracking keeps to one thing beside a warmer one, and waits while it is gone", () => {
-  const w = 96, h = 64, thing = (f, x, y) => { for (let j = -6; j <= 6; j++) for (let i = -6; i <= 6; i++) if (i * i + j * j <= 36) f[(y + j) * w + x + i] = 700 + 30 * i - 20 * j; };
-  const at = i => [20 + i, 30 + Math.round(5 * Math.sin(i / 5))], frames = Array.from({ length: 50 }, (_, i) => { const f = new Uint16Array(w * h).fill(100); for (let y = 45; y < 64; y++) for (let x = 0; x < w; x++) f[y * w + x] = 900; if (i < 20 || i > 24) thing(f, ...at(i)); return f; });
-  const box = { type: "box", a: { u: 12.1 / w, v: 22.1 / h }, b: { u: 28.1 / w, v: 38.1 / h } }, path = a.track(box, frames, 0, w, h);
-  for (const i of [10, 19, 30, 49]) { near(path[i][0] * w, at(i)[0] - 20, 1.01); near(path[i][1] * h, at(i)[1] - 30, 1.01); }
-  assert.deepEqual(path[22], path[19]);
+test("a shape that is carried along turns, grows and leaves the picture", () => {
+  const box = { type: "box", a: { u: 0.4, v: 0.45 }, b: { u: 0.6, v: 0.55 } }, W = 80, H = 60, at = a.placing({ x: 0.1, y: 0.05, size: 0.8, angle: 0.2, pull: null }), still = a.carried(box, a.placing(a.ASIS), at);
+  near(still.a.u, 0.4); near(still.b.v, 0.55); near(still.turn, 0);
+  assert.deepEqual(a.cells({ ...still, turn: 0 }, W, H), a.cells({ ...box, free: true }, W, H));
+  const quarter = a.carried(box, a.placing({ ...a.ASIS, angle: Math.PI / 2 }), a.placing(a.ASIS)), list = a.cells(quarter, W, H), xs = list.map(p => p % W), ys = list.map(p => Math.floor(p / W)); // about the middle of the picture
+  near(quarter.turn, Math.PI / 2);
+  assert.ok(Math.abs(Math.max(...xs) - Math.min(...xs) - 6) <= 1 && Math.abs(Math.max(...ys) - Math.min(...ys) - 16) <= 1, "stands upright");
+  const other = a.cellsOver(quarter, W, H, a.ASIS, false), both = other.filter(p => list.includes(p)); assert.ok(both.length === other.length && list.length < other.length * 1.5);
+  const line = a.outline(quarter); near(line[0].u, 0.5 + 0.0375, 1e-6); assert.equal(line.length, 52);
+  const big = a.carried(box, a.placing({ ...a.ASIS, size: 2 }), a.placing(a.ASIS)); near(big.b.u - big.a.u, 0.4);
+  const gone = a.placing({ ...a.ASIS, x: 2 }); for (const type of ["box", "ellipse", "point", "line"]) assert.deepEqual(a.cells(a.carried({ ...box, type }, gone, a.placing(a.ASIS)), W, H), [], type);
+  const [o, q] = a.pulled({ u: 0.3, v: 0.3 }, { u: 0.5, v: 0.6 }, 0.4), rim = a.outline({ type: "box", a: o, b: q, turn: 0.4 }); near(rim[0].u, 0.3); near(rim[0].v, 0.3); near(rim[26].u, 0.5); near(rim[26].v, 0.6);
 });
 
 test("filters hide what is asked and drop lonely pixels", () => {

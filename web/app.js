@@ -18,6 +18,8 @@ import { beside as follows, screenOf } from "./beside.js"; // follows: this is t
 import { Pair, against } from "./pair.js";
 import { closeHere, openHere, menuOn as openMenus } from "./here.js";
 import * as P from "./places.js";
+import { Ride, inPixels, mostlyIn, onWall as wallMoves, ONE } from "./ride.js";
+import { Rides } from "./rides.js";
 import { alpha } from "./looks.js";
 import { dress, onLook, showStyle, startStyle, theme } from "./style.js";
 import { EXAMPLE, SESSION, example } from "./example.js";
@@ -296,7 +298,7 @@ function use(s) {
   align = { ...(s.align || read("align", ALIGN)) };
   rec.aligned = !!s.align;
   const slot = opened?.slot, up = P.upgrade((s.shapes || []).filter(x => rec[x.layer]), s.alarm);
-  shapes = up.shapes;
+  shapes = up.shapes.map(settledTimes); listed = ""; // the list is about these now, also after Undo
   shapes.forEach((x, i) => { if (shapes.findIndex(y => y.slot === x.slot) < i) x.slot = SLOTS.find(n => !shapes.some(y => y.slot === n)) ?? x.slot; }); // from when each layer had its own
   made = s.made || shapes.length; notes = s.notes || []; micAt = rec.sound?.alone && s.micAt && rec[s.micAt.layer] ? s.micAt : null;
   alarm = { ...alarm, ...up.alarm }; if (slot) opened = shapes.find(x => x.slot === slot) || null; // the same place after Undo
@@ -307,6 +309,7 @@ function use(s) {
   if (film.on) resize(false);
   syncAlarm(); lanes = null;
 }
+const sent = {}; let unsaved = false; // how many saves were sent of each recording, and whether the last one failed
 let waiting = 0, sending = null, past = [], ahead = [], current = null, changedAt = 0; // past: what can be undone, ahead: what can be done again
 let many = 0; // how many things there are: adding or deleting one is always a step of its own
 const written = () => JSON.stringify({ align, aligned: rec.aligned, shapes, made, micAt, notes, alarm, film: film.data, tracks, trim: trimmed, heard });
@@ -342,8 +345,14 @@ function send() {
     clearTimeout(waiting); sending = null;
     if (phone && isServed(name)) { const wrong = phone.keep(name, body); if (wrong) say(`Could not save your changes: ${wrong}`, "bad"); return; }
     if (!isServed(name)) { localStorage.setItem("session:" + name, body); return; }
-    fetch(place(name), { method: "POST", headers: { "Content-Type": "application/json", "X-Stethotherm": "1" }, body, keepalive: body.length < 60000 })
-      .then(r => { if (!r.ok) throw new Error(`the server answered ${r.status}`); }).catch(e => say(`Could not save your changes: ${e.message}`, "bad"));
+    const n = sent[name] = (sent[name] || 0) + 1, go = left => fetch(place(name), { method: "POST", headers: { "Content-Type": "application/json", "X-Stethotherm": "1" }, body, keepalive: body.length < 60000 })
+      .then(async r => { if (!r.ok) throw new Error(r.status === 409 ? await r.text() : `the answer was ${r.status}`); if (unsaved) { unsaved = false; if ($("toast").className === "bad") say("Saved.", "good"); } })
+      .catch(e => { // each save holds everything, so an old one is not worth another try
+        if (n !== sent[name]) return;
+        if (left) return setTimeout(() => n === sent[name] && go(left - 1), 1000);
+        unsaved = true; say(`Your last changes are not saved yet: ${e instanceof TypeError ? "no answer from the program" : e.message}`, "bad", ["Try again", () => go(2)]);
+      });
+    go(2);
   };
   sending.of = name; waiting = setTimeout(sending, 400);
 }
@@ -686,32 +695,103 @@ function valuesOf(s) {
 function valuesAt(p) { const g = grid("heat"), f = onWall("heat"); return show(g.real(g.get(f)(Math.floor(p.v * g.h) * g.w + Math.floor(p.u * g.w)))) + also(p); }
 // A layer as a grid of recorded numbers. Enhancing never touches these.
 const grid = layer => layer === "sound"
-  ? { w: D.COLS, h: D.ROWS, frames: rec.sound.maps, get: f => p => f[p], real: v => dB(v / loud()), least: 0 }
-  : { w: D.TW, h: D.TH, frames: rec.heat.frames, get: f => { const z = rec.zero; return z ? p => f[p] - z[p] : p => f[p]; }, real: v => rec.zero ? v * rec.heat.slope : celsius(v), least: 1 / rec.heat.slope };
+  ? { w: D.COLS, h: D.ROWS, frames: rec.sound.maps, get: f => p => f[p], real: v => dB(v / loud()) }
+  : { w: D.TW, h: D.TH, frames: rec.heat.frames, get: f => { const z = rec.zero; return z ? p => f[p] - z[p] : p => f[p]; }, real: v => rec.zero ? v * rec.heat.slope : celsius(v) };
 let cache = new WeakMap();
 // A shape keeps its place on the layer it was drawn on. The other layer measures the same place, as the alignment says.
 const onto = (p, from, to) => !p || from === to || !rec.sound || !rec.heat ? p : A.across(p, related, to === "heat");
 const store = s => { if (!cache.has(s)) cache.set(s, {}); return cache.get(s); };
-const forget = s => { cache.delete(s); lanes = null; dirty = true; };
-const flatType = s => s.type === "point" || s.type === "line"; // these do not follow
+const forget = () => { cache = new WeakMap(); lanes = null; dirty = true; }; // all of them: a place may ride on another one
+const flatType = s => s.type === "point" || s.type === "line"; // these only ride along
 
-// The shape at frame i. With "follow" on it moves with what is hot or loud in it.
-function shapeAt(s, i) {
-  if (!s.follow || flatType(s)) return s;
-  const c = store(s), g = grid(s.layer);
-  const go = (box, frames, from) => s.layer === "heat" ? A.track(box, frames, from, g.w, g.h) : A.follow(box, frames, from, g.w, g.h, g.least); // a thing has a look, a sound has not
-  if (!c.path) c.path = go(s, g.frames, Math.min(s.from ?? 0, g.frames.length - 1));
-  if (c.path.length < g.frames.length) { // live: go on from the last place
-    const was = c.path.at(-1), from = c.path.length - 1, more = go(A.moved(s, was), g.frames.slice(from), 0);
-    for (let k = 1; k < more.length; k++) c.path.push([was[0] + more[k][0], was[1] + more[k][1]]);
+// ---------- places that move ----------
+// A box or circle with "follow" on is a platform: it stays on the thing inside it. Every place inside rides along.
+// In Live a moment is a time of this device, as what is shown is forgotten after a while. In a recording it is its own time.
+const isRide = s => !!s.follow && !flatType(s), paths = new Rides(all => { if (all) { cache = new WeakMap(); lanes = null; shown = ""; } dirty = true; });
+const clock = () => rec.begun / 1000 + (Number.isFinite(rec.low) ? rec.low : Number.isFinite(rec.lead) ? rec.lead : 0) + rec.gone, moment = t => rec.live ? clock() + t : t;
+const drawnAt = s => rec.live ? s.when ?? clock() + now : timeOf(clamp(s.from ?? 0, 0, count(s.layer) - 1), s.layer) ?? 0;
+const layerAt = l => l === "heat" ? A.placing(leans() ? align : A.ASIS) : A.placing(tracks.sound?.place || A.ASIS);
+const nowAt = s => ({ from: indexNear(now, s.layer), ...rec.live ? { when: clock() + now } : {} }); // drawn or changed now
+const partsOfRide = p => p.fixes?.length ? p.fixes : [{ from: p.from, when: p.when, a: p.a, b: p.b, turn: p.turn }];
+// What a platform can go by at moment t: the camera, then heat, and sound only when there is nothing else.
+function guides(shape, layer, t) {
+  const rim = A.outline({ ...shape, type: "box" }), wall = [0, 13, 26, 39].map(i => A.through(layer, rim[i].u - 0.5, (rim[i].v - 0.5) * 0.75) || [9, 9]), out = [];
+  const add = (kind, source, w, h, at, more) => { const q = inPixels(wall, w, h, at); if (kind === "sound" || mostlyIn(q, w, h)) out.push({ kind, source, w, h, corners: q.map(([x, y]) => [(x + 0.5) / w, (y + 0.5) / h]), ...more }); };
+  if (rec.live) {
+    const shots = rec.recent || [], shot = shots.reduce((a, x) => !a || Math.abs(x.when - t) < Math.abs(a.when - t) ? x : a, null);
+    if (shot && rec.camera) add("camera", "live", 1000, 1000 * rec.camera, A.pictureAt(null, rec.camera), { picture: () => ({ t: shot.when, picture: { jpeg: shot.b } }) });
+  } else {
+    const c = cameraAt(t);
+    if (c) add("camera", c.s.id, 1000, 1000 * c.s.ratio, pictureMatrix(c.s), { picture: t => { const x = cameraAt(clamp(t, 0, rec.duration - 0.001)); if (x?.s.id !== c.s.id) return null; const own = T.inside(partsOf(x.s), clamp(t, 0, rec.duration - 0.001)); return { t: t - Math.max(0, own - x.s.shots[x.i]), picture: { jpeg: x.s.pictures[x.i].slice() } }; } });
   }
-  return A.moved(s, c.path[i]);
+  if (rec.heat && count("heat")) add("heat", "heat", D.TW, D.TH, layerAt("heat"), { picture: t => { const i = indexNear(rec.live ? t - clock() : t, "heat"); return { t: moment(rec.heat.times[i]), picture: { f: rec.heat.frames[i].slice(), w: D.TW, h: D.TH } }; } });
+  if (rec.sound && !rec.sound.alone && count("sound") && !out.length) {
+    const map = i => ({ f: rec.sound.maps[i], clear: rec.sound.contrast[i] >= +$("quiet").value }), index = t => indexNear(rec.live ? t - clock() : t, "sound");
+    add("sound", "sound", D.COLS, D.ROWS, layerAt("sound"), { map, index, at: t => map(index(t)), time: i => rec.sound.mapTime[i], count: () => count("sound") });
+  }
+  return out;
 }
+// The platform p with all its stretches. While it is being changed, or the pictures are being aligned, as it was before.
+function rideOf(p) {
+  const c = store(p); if (c.ride) return c.ride;
+  rec.rides ??= new Map(); const was = rec.rides.get(p.slot);
+  if (was && (aligning || p === grab?.s && !grab.still)) return c.ride = was;
+  const layer = layerAt(p.layer), list = partsOfRide(p).map(f => ({ t: drawnAt({ ...f, layer: p.layer }), shape: { type: p.type, a: f.a, b: f.b, turn: f.turn || 0 }, jump: !!f.jump })).sort((a, b) => a.t - b.t);
+  const parts = list.map((x, k) => {
+    const until = list[k + 1]?.t ?? (rec.live ? Infinity : rec.duration), on = rec.live ? null : JSON.stringify([rec.name, x, until, layer.map(v => +v.toFixed(3)), align, rec.streams.heat?.shift, tracks, +$("quiet").value]);
+    const key = rec.live ? `live ${p.slot} ${x.t} ${JSON.stringify([x.shape.a, x.shape.b])}` : on, j = paths.job(key, () => ({ t: x.t, until, live: !!rec.live, first: !k, tries: guides(x.shape, layer, x.t) }));
+    j.over = k + 1 < list.length; (c.jobs ??= []).push([key, j]);
+    const at = j.kind === "camera" ? rec.live ? A.pictureAt(null, j.h / j.w) : (v => v ? pictureMatrix(v) : null)(rec.streams[j.source]) : j.kind === "heat" ? layerAt("heat") : j.kind === "sound" ? layerAt("sound") : null;
+    return { ...x, ahead: j.ahead, back: j.back, wall: at ? wallMoves(j.w, j.h, at) : () => ONE };
+  });
+  const r = c.ride = new Ride(parts, layer); r.by = c.jobs.at(-1)[1]; rec.rides.set(p.slot, r);
+  return r;
+}
+// Paths that nobody needs any more are stopped. Once after every change.
+let swept = null;
+function sweep() {
+  if (swept === cache || grab || aligning || rec.loading) return;
+  swept = cache; paths.sweep(new Set(shapes.filter(isRide).flatMap(p => { rideOf(p); return (store(p).jobs || []).map(x => x[0]); })));
+}
+const sizeOn = s => { const m = layerAt(s.layer); return Math.abs((s.a.u - s.b.u) * (s.a.v - s.b.v)) * (m[0] ** 2 + m[3] ** 2); };
+// The platform that s rides on: the smallest one that was around it when it was drawn.
+function carrier(s) {
+  const c = store(s); if (c.on !== undefined) return c.on;
+  if (isRide(s) || !shapes.some(isRide)) return c.on = null;
+  const t = drawnAt(s), layer = layerAt(s.layer), all = shapes.filter(p => isRide(p) && p !== s).map(p => ({ p, r: rideOf(p) })), on = all.filter(({ p, r }) => (flatType(s) || sizeOn(s) < sizeOn(p)) && r.holds(s, layer, t)).sort((a, b) => sizeOn(a.p) - sizeOn(b.p))[0] || null;
+  if (!rec.live || all.every(({ r }) => r.shape(t).known)) c.on = on;
+  return on;
+}
+const moves = s => isRide(s) || !!carrier(s);
+// The shape at second t of what is shown. seen false: nobody knows where it is, known false: not yet.
+function shapeThen(s, t) {
+  if (s === grab?.s && !grab.still) return s;
+  if (isRide(s)) return { ...s, ...rideOf(s).shape(moment(t)), type: s.type };
+  const on = carrier(s);
+  return on ? on.r.carry(s, layerAt(s.layer), drawnAt(s), moment(t)) : s;
+}
+const shapeAt = (s, i) => shapeThen(s, timeOf(i, s.layer));
+const lostNow = s => { if (!moves(s)) return ""; const q = shapeThen(s, now); return q.seen !== false ? "" : q.known || rec.live ? "not seen" : "finding its path"; };
+// From Live to the file it became: the moments count from its start. What was drawn before that starts where it was then.
+function landed(list) {
+  const start = clock() - rec.gone - (rec.before || 0), end = clock() + now;
+  return list.map(({ when, fixes, ...s }) => {
+    const own = { ...s, ...(when === undefined ? {} : { when }), ...(fixes ? { fixes } : {}) }, first = fixes?.length ? Math.min(...fixes.map(f => f.when)) : when;
+    if (first === undefined) return s;
+    const src = shapes.find(x => x.slot === s.slot) || own; let t = Math.max(first, start), q = src;
+    if (t > first && moves(src)) { do { q = shapeThen(src, t - clock()); if (q.seen) break; t += 0.1; } while (t < end); if (!q.seen) { t = Math.max(first, start); q = src; } }
+    const then = { a: q.a, b: q.b, turn: q.turn || 0, t: t - start };
+    return { ...s, ...then, ...(fixes ? { fixes: [then, ...fixes.filter(f => f.when > t + 0.05).map(({ when, from, ...f }) => ({ ...f, t: when - start }))] } : {}) };
+  });
+}
+const settledTimes = s => { const at = ({ t, ...x }) => Number.isFinite(t) ? { ...x, from: indexNear(t, s.layer) } : { ...x }; return { ...at(s), ...(s.fixes ? { fixes: s.fixes.map(at) } : {}) }; };
+
 // The cells under a shape on a layer, at frame i of that layer.
 function cellsOn(s, i, layer = rec.kind) {
-  const { w, h } = grid(layer);
-  if (layer === s.layer) return A.cells(shapeAt(s, i), w, h);
-  if (s.follow && !flatType(s)) return A.cellsOver(shapeAt(s, indexNear(timeOf(i, layer), s.layer)), w, h, related, layer === "heat");
+  const { w, h } = grid(layer), on = moves(s), q = on ? shapeThen(s, timeOf(i, layer)) : s;
+  if (q.seen === false) return [];
+  if (layer === s.layer) return A.cells(q, w, h);
+  if (on) return A.cellsOver(q, w, h, related, layer === "heat");
   return (store(s).over ??= {})[layer] ??= A.cellsOver(s, w, h, related, layer === "heat");
 }
 function statsAt(s, i, layer = rec.kind) {
@@ -723,8 +803,9 @@ function statsAt(s, i, layer = rec.kind) {
 // Lowest, highest and average of every frame, kept and only added to while live.
 function series(s, layer = rec.kind) {
   const c = (store(s).values ??= {})[layer] ??= { max: [], min: [], avg: [] }, g = grid(layer);
-  const fixed = s.follow && !flatType(s) ? null : cellsOn(s, 0, layer);
+  const fixed = moves(s) ? null : cellsOn(s, 0, layer);
   for (let i = c.max.length; i < g.frames.length; i++) {
+    if (rec.live && !fixed && shapeThen(s, timeOf(i, layer)).known === false) break; // its place is known a moment later
     const r = A.stats(fixed || cellsOn(s, i, layer), g.get(g.frames[i]));
     c.max.push(r.max); c.min.push(r.min); c.avg.push(r.avg);
   }
@@ -783,23 +864,23 @@ function drawMarks(g, k = 1, edit = false) {
   if (seen[rec.kind] > 0.05) for (const s of shapes) {
     const v = statsAt(s, i);
     if (!v) continue;
-    const { a, b } = shapeAt(s, indexNear(now, s.layer)), c = store(s), line = [], on = s === selected && edit;
+    const q = shapeThen(s, now), { a, b } = q, c = store(s), on = s === selected && edit, lost = lostNow(s);
     const at = (x, y) => { const p = { u: clamp(x, 0, 0.9999), v: clamp(y, 0, 0.9999) }, q = onto(p, s.layer, rec.kind); return q ? stage.onScreen(q.u, q.v, rec.kind) : stage.onScreen(p.u, p.v, s.layer); }; // beside the layer in front it lies on its own
-    if (s.type === "point") line.push(at(a.u, a.v));
-    else if (s.type === "line") for (let n = 0; n <= 48; n++) line.push(at(a.u + (b.u - a.u) * n / 48, a.v + (b.v - a.v) * n / 48));
-    else if (s.type === "ellipse") for (let n = 0; n <= 48; n++) { const w = n / 24 * Math.PI; line.push(at((a.u + b.u) / 2 + (b.u - a.u) / 2 * Math.cos(w), (a.v + b.v) / 2 + (b.v - a.v) / 2 * Math.sin(w))); }
-    else for (const [x0, y0, x1, y1] of [[a.u, a.v, b.u, a.v], [b.u, a.v, b.u, b.v], [b.u, b.v, a.u, b.v], [a.u, b.v, a.u, a.v]]) for (let n = 0; n <= 12; n++) line.push(at(x0 + (x1 - x0) * n / 12, y0 + (y1 - y0) * n / 12));
-    c.line = line; c.ends = s.type === "point" ? [line[0]] : s.type === "ellipse" ? [line[30], line[6]] : [at(a.u, a.v), at(b.u, b.v)]; // on the circle itself
+    const line = A.outline(q).map(p => at(p.u, p.v));
+    c.line = line; c.ends = s.type === "point" ? [line[0]] : s.type === "ellipse" ? [line[30], line[6]] : s.type === "box" ? [line[0], line[26]] : [line[0], line.at(-1)]; // on the circle itself
     if (line.some(p => p.behind)) continue;
-    if (s.type === "point") ring(line[0], on ? 9 : 7, colourOf(s), true);
+    if (lost) g.setLineDash([7 * k, 6 * k]);
+    if (s.type === "point") ring(line[0], on ? 9 : 7, colourOf(s), !lost);
     else {
       for (const [w, ink] of [[on ? 6.5 : 5, "rgba(0,0,0,.7)"], [on ? 3.5 : 2, colourOf(s)]]) { g.strokeStyle = ink; g.lineWidth = w * k; g.beginPath(); for (const p of line) g.lineTo(p.x, p.y); g.stroke(); }
+      g.setLineDash([]);
       for (const [m, up] of rec.kind === "sound" ? [[s.marks.loud && v.atMax, 1]] : [[s.marks.hot && v.atMax, 1], [s.marks.cold && v.atMin, -1]]) if (m && !double) { const p = stage.onScreen(m.u, m.v, rec.kind); g.fillStyle = "#fff"; g.strokeStyle = "#000"; g.lineWidth = 1.5 * k; g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(p.x - 5 * k, p.y - 9 * k * up); g.lineTo(p.x + 5 * k, p.y - 9 * k * up); g.closePath(); g.stroke(); g.fill(); }
       if (on) for (const p of c.ends) { g.fillStyle = "#fff"; g.strokeStyle = colourOf(s); g.lineWidth = 3 * k; g.beginPath(); g.arc(p.x, p.y, 6.5 * k, 0, 7); g.fill(); g.stroke(); }
     }
+    g.setLineDash([]);
     const top = line.reduce((m, p) => p.y < m.y ? p : m);
     const point = s.type === "point", { loud: heard, ...warm } = valuesOf(s), inside = cellsOn(s, i).length;
-    const told = double && against(measured(s, rec.kind), twin.other.measured(shapes.indexOf(s), rec.kind), unit()) || P.told(s.marks, { ...rec.kind === "heat" || point ? warm : {}, ...rec.kind === "sound" || rec.both || point ? { loud: heard } : {} }, { point })
+    const told = lost || double && against(measured(s, rec.kind), twin.other.measured(shapes.indexOf(s), rec.kind), unit()) || P.told(s.marks, { ...rec.kind === "heat" || point ? warm : {}, ...rec.kind === "sound" || rec.both || point ? { loud: heard } : {} }, { point })
       || (!inside ? `outside the ${rec.kind} picture` : rec.kind === "sound" && s.marks.loud && !heard ? "no clear sound" : "");
     label(top.x, top.y, told ? `${s.name}  ${told}` : s.name, colourOf(s));
   }
@@ -933,11 +1014,11 @@ function rehome(s, to) {
 function addShape(type, { layer = rec.kind, ...a }) {
   const free = SLOTS.find(n => !shapes.some(s => s.slot === n));
   if (!free) { say("Seven shapes is the most. Delete one first."); return null; }
-  const s = { type, a: { ...a }, b: { ...a }, layer, name: `${NAMES[type]} ${++made}`, slot: free, from: indexNear(now, layer), marks: { ...P.MARKS }, alarm: { ...P.NONE }, follow: false };
+  const s = { type, a: { ...a }, b: { ...a }, layer, name: `${NAMES[type]} ${++made}`, slot: free, ...nowAt({ layer }), marks: { ...P.MARKS }, alarm: { ...P.NONE }, follow: false };
   shapes.push(s); selected = seenAs = s; newest = { s, t: performance.now() }; lanes = null; dirty = true;
   return s;
 }
-function removeShape(s) { if (!shapes.includes(s)) return; shapes.splice(shapes.indexOf(s), 1); if (selected === s) selected = null; if (opened === s) opened = null; forget(s); syncAlarm(); keep(); }
+function removeShape(s) { if (!shapes.includes(s)) return; letGo(s); shapes.splice(shapes.indexOf(s), 1); if (selected === s) selected = null; if (opened === s) opened = null; forget(s); syncAlarm(); keep(); }
 function pickTool(t) {
   if (t && film.on) return;
   if (t && small()) pop(null);
@@ -947,8 +1028,20 @@ function pickTool(t) {
   $("view").classList.toggle("drawing", !!tool);
   if (tool && small()) say(tool === "point" || tool === "mic" ? "Tap a place" : "Drag to draw"); // the menu with the chosen tool is closed there
 }
-// Freeze a following shape where it is now, so that it can be changed by hand.
-function settle(s) { if (s.follow) Object.assign(s, A.moved(s, store(s).path?.[indexNear(now, s.layer)])); s.from = indexNear(now, s.layer); forget(s); }
+// Where a moving place is now is where it is, so that it can be changed by hand.
+function settle(s) {
+  const on = moves(s), q = on ? shapeThen(s, now) : s, seen = q.seen !== false, a = { ...q.a }, b = { ...q.b }, turn = q.turn || 0;
+  if (on) { Object.assign(s, { a, b }); if (turn) s.turn = turn; else delete s.turn; }
+  Object.assign(s, nowAt(s)); return { a, b, seen };
+}
+// What rides on p stays where it is now.
+function letGo(p) { if (isRide(p)) for (const s of shapes.filter(s => carrier(s)?.p === p)) settle(s); }
+// The frame of a platform was changed by hand: this counts from now on. Put on another place, what is inside goes with it.
+function putRight(p, was) {
+  const now = drawnAt(p), mid = x => [(x.a.u + x.b.u) / 2, (x.a.v + x.b.v) / 2], [m, n] = [mid(was), mid(p)], far = Math.abs(m[0] - n[0]) > Math.abs(was.a.u - was.b.u) / 2 || Math.abs(m[1] - n[1]) > Math.abs(was.a.v - was.b.v) / 2;
+  const fix = { ...nowAt(p), a: { ...p.a }, b: { ...p.b }, ...(p.turn ? { turn: p.turn } : {}), jump: !was.seen || far };
+  p.fixes = [...(was.fixes || []).filter(f => Math.abs(drawnAt({ ...f, layer: p.layer }) - now) > 0.05), fix];
+}
 
 let down = null, grab = null;
 $("view").addEventListener("pointerdown", e => {
@@ -969,14 +1062,14 @@ $("view").addEventListener("pointermove", e => {
     if (e.pointerId !== grab.id) return;
     const q = here(e), { s } = grab; let p = placeOn(q, s.layer);
     $("tip").hidden = true;
-    if (grab.still) { if (Math.hypot(q.x - grab.at.x, q.y - grab.at.y) < 4) return; grab.still = false; settle(s); } // a click changes nothing
-    if (!p && couple() && !s.follow) { const to = other(s.layer), there = placeOn(q, to); if (there && rehome(s, to)) p = there; }
+    if (grab.still) { if (Math.hypot(q.x - grab.at.x, q.y - grab.at.y) < 4) return; { const fixes = isRide(s) && partsOfRide(s); if (fixes) rideOf(s); grab.was = { ...settle(s), fixes }; } grab.still = false; cache.delete(s); } // a click changes nothing
+    if (!p && couple() && !isRide(s)) { const to = other(s.layer), there = placeOn(q, to); if (there && rehome(s, to)) p = there; }
     if (!p) return;
     if (s.type === "point") { s.a = { ...p }; s.b = { ...p }; }
     else if (grab.part !== "all") {
-      const o = s[grab.part === "a" ? "b" : "a"], on = s.type === "ellipse" && !grab.fresh ? 0.5 + Math.SQRT1_2 / 2 : 1; // the handle of a circle lies on it, its corner further out
+      const far = grab.part === "a" ? "b" : "a", o = s.turn ? A.outline({ ...s, type: "box" })[far === "b" ? 26 : 0] : s[far], on = s.type === "ellipse" && !grab.fresh ? 0.5 + Math.SQRT1_2 / 2 : 1; // the handle of a circle lies on it, its corner further out
       const q = p && on < 1 ? { u: clamp(o.u + (p.u - o.u) / on, 0, 1), v: clamp(o.v + (p.v - o.v) / on, 0, 1) } : p;
-      s[grab.part] = s.type === "ellipse" && (grab.fresh || !e.shiftKey) ? round(o, q) : q;
+      [s[far], s[grab.part]] = A.pulled(o, q, s.turn, s.type === "ellipse" && (grab.fresh || !e.shiftKey) ? round : undefined);
     }
     else if (grab.p) {
       const us = [s.a.u, s.b.u], vs = [s.a.v, s.b.v];
@@ -1010,7 +1103,7 @@ for (const n of ["pointerup", "pointercancel"]) addEventListener(n, e => {
     const { s, fresh, still } = grab;
     if (still) { grab = null; stage.controls.enabled = true; dirty = true; if (!$("p-measure").hidden && opened !== s) openPlace(s); return; } // a click on it shows it in the panel
     if (fresh && s.type !== "point" && Math.hypot(s.a.u - s.b.u, s.a.v - s.b.v) < 0.02) { const u = clamp(s.a.u, 0.1, 0.89), v = clamp(s.a.v, 0.134, 0.865); s.a = { u: u - 0.1, v: v - 0.1333 }; s.b = { u: u + 0.1, v: v + 0.1333 }; } // only a tap
-    s.from = indexNear(now, s.layer);
+    Object.assign(s, nowAt(s)); if (isRide(s) && grab.was) putRight(s, grab.was);
     if (fresh) { say(""); if (!e.shiftKey) pickTool(null); }
     grab = null;
     forget(s); syncAlarm(); keep();
@@ -1719,7 +1812,7 @@ function clear() {
   opening++; mixer.stop(); play(false); sending?.(); pop(null); pickTool(null); say("");
   for (const n of ["sound", "heat", "mix", "floor"]) stage.remove(n);
   stage.setPicture(null); cameraShown = null; held = null;
-  rec = null; shapes = []; micAt = null; selected = null; notes = []; tracks = {}; heard = ""; trimmed = null; lanes = null;
+  paths.sweep(new Set()); rec = null; shapes = []; micAt = null; selected = null; notes = []; tracks = {}; heard = ""; trimmed = null; lanes = null;
   over(); fit($("time")); $("moments").replaceChildren(); $("bar").hidden = true; $("loading").hidden = true;
   $("name").textContent = "File"; history.replaceState(null, "", location.pathname);
   layout(); resize();
@@ -1784,7 +1877,7 @@ async function goLive(use) {
   if (!me.saving) { if (!end?.busy) busyScreen(null); const busy = !$("busy").hidden; clear(); picking = true; layout(); resize(); if (!busy) note(wrong && sentence(wrong), false, ["Try again", lookForDevices]); return; }
   if (wrong) say(`Recording stopped: ${wrong}`, "bad");
   if (rec?.live && aligning) setAligning(false);
-  const front = rec?.live ? stage.at : null, drawn = rec?.live && (rec.aligned || shapes.length || alarm.hi !== null || alarm.lo !== null || alarm.clear !== null) ? { shapes, made, alarm: { ...alarm }, align: rec.aligned ? { ...align } : undefined } : null;
+  const front = rec?.live ? stage.at : null, drawn = rec?.live && (rec.aligned || shapes.length || alarm.hi !== null || alarm.lo !== null || alarm.clear !== null) ? { shapes: landed(shapes), made, alarm: { ...alarm }, align: rec.aligned ? { ...align } : undefined } : null;
   if (rec?.live) { rec.live = false; layout(); lanes = null; dirty = true; }
   await list();
   const item = end?.name && items.find(x => x.name === end.name);
@@ -1804,7 +1897,7 @@ function watchOver() {
   guard.ready = false; guard.why = bad; live.guard = true; $("n-go").click();
 }
 async function caught(name) { // what it recorded is in the list, and it goes on
-  const body = JSON.stringify({ version: 1, shapes, made, alarm, notes: [{ t: Math.max(0.01, caughtAt), text: `Alarm: ${guard.why}`.slice(0, 200) }] });
+  const body = JSON.stringify({ version: 1, shapes: landed(shapes), made, alarm, notes: [{ t: Math.max(0.01, caughtAt), text: `Alarm: ${guard.why}`.slice(0, 200) }] });
   await list(); if (phone) phone.keep(name, body); else await fetch(place(name), { method: "POST", headers: { "Content-Type": "application/json", "X-Stethotherm": "1" }, body }).catch(() => {});
   const item = items.find(x => x.name === name);
   if (!rec?.live) return;
@@ -1840,6 +1933,8 @@ function liveFrame(kind, body) {
   if (kind === 2 || kind === 6 && rec.sound?.alone && !rec.sound.none && !body[0]) { // without a sound camera the first microphone is shown. All are kept
     const s = rec.sound, before = s.peak.length;
     s.feed(kind === 6 ? body.slice(1) : body);
+    rec.lead = Math.min(rec.lead ?? Infinity, (performance.now() - rec.begun) / 1000 - rec.gone - s.time);
+    if (!s.alone && s.maps.length) paths.feed("sound", moment(s.mapTime.at(-1)), () => ({ f: s.maps.at(-1), clear: s.contrast.at(-1) >= +$("quiet").value }));
     for (let i = before; i < s.peak.length; i++) rec.top = Math.max(rec.top, s.peak[i]);
     now = Math.min(s.time, rec.duration);
     if (rec.gram.update(s.mic, s.n) && rec.kind === "sound") stage.layers.floor.texture.needsUpdate = true;
@@ -1848,13 +1943,15 @@ function liveFrame(kind, body) {
     { const lag = (performance.now() - rec.begun) / 1000 - rec.gone - t; perf.low = Math.min(perf.low, lag); rec.low = Math.min(rec.low ?? Infinity, lag); perf.lag = Math.max(perf.lag, lag - perf.low); } // later than the quickest one
     rec.heat.push(view, 8, 8 + 2 * D.TW * D.TH, t);
     heatRow(rec.heat.frames.length - 1);
+    paths.feed("heat", moment(t), () => ({ f: rec.heat.frames.at(-1).slice(), w: D.TW, h: D.TH }));
     if (!rec.sound) now = clamp(t, 0, rec.duration);
     if (rec.kind === "heat") stage.layers.floor.texture.needsUpdate = true;
   } else if (kind === 3) {
     const r = rec;
     const at = (performance.now() - r.begun) / 1000 - (Number.isFinite(r.low) ? r.low : 0), shots = r.recent ||= []; // for Automatic: the heat picture's time
-    if (!shots.length || at - shots.at(-1).t >= 0.1) { shots.push({ t: at, b: body.slice() }); while (shots[0].t < at - 12) shots.shift(); }
+    if (!shots.length || at - shots.at(-1).t >= 0.1) { shots.push({ t: at, when: performance.now() / 1000, b: body.slice() }); while (shots[0].t < at - 12) shots.shift(); }
     createImageBitmap(new Blob([body.slice()], { type: "image/jpeg" })).then(b => { if (r.newest && r.newest !== held) r.newest.close(); r.newest = b; dirty = true; }, () => {});
+    paths.feed("camera", performance.now() / 1000, () => ({ jpeg: body.slice() }));
     if (r.sound?.none) now = Math.min(r.sound.until((performance.now() - r.begun) / 1000 - r.gone).time, r.duration);
   }
   if (rec.look && now >= AHEAD - 0.1) rollOn();
@@ -2054,15 +2151,18 @@ function syncBefore() { // the others that have heat
 const alarmOf = s => s ? s.alarm : alarm;
 const watchers = kind => !rec?.[kind] || kind === "heat" && rec.zero ? [] : [null, ...shapes].filter(s => kind === "heat" ? alarmOf(s).hi !== null || alarmOf(s).lo !== null : alarmOf(s).clear !== null && !(s && rec.sound.alone));
 const sets = n => +n.toFixed(1); // a limit without needless zeros
+const latest = (i, n) => rec.live && i >= n && i - n < 25 ? n - 1 : i; // in Live a moving place is measured a moment later
 // Is the alarm of one of them broken at frame i? Returns what to say, or "".
 function brokenBy(s, i, kind) {
   const a = alarmOf(s), name = s ? `${s.name} ` : "";
   if (s && s === grab?.s) return ""; // being changed
   if (kind === "sound") {
     if (!s) return (rec.sound.over || rec.sound.contrast)[i] >= a.clear ? `Sound ${a.clear} dB above ${rec.sound.over ? "usual" : "the rest"} or more` : "";
-    return dB(series(s, "sound").max[i] / rec.sound.peak[i]) + rec.sound.contrast[i] >= a.clear ? `${name}${a.clear} dB above the rest or more` : "";
+    const { max } = series(s, "sound"); i = latest(i, max.length);
+    return dB(max[i] / rec.sound.peak[i]) + rec.sound.contrast[i] >= a.clear ? `${name}${a.clear} dB above the rest or more` : "";
   }
-  const c = s && series(s, "heat"), [lo, hi] = c ? [c.min[i], c.max[i]] : rec.heat.range[i];
+  const c = s && series(s, "heat"); if (c) i = latest(i, c.max.length);
+  const [lo, hi] = c ? [c.min[i], c.max[i]] : rec.heat.range[i];
   return a.hi !== null && celsius(hi) > a.hi ? `${name}over ${sets(a.hi)} °C` : a.lo !== null && celsius(lo) < a.lo ? `${name}under ${sets(a.lo)} °C` : "";
 }
 // Both layers are watched, whichever is in front.
@@ -2355,7 +2455,7 @@ function micItem() {
 const lineOf = s => { // the values in the list
   if (twin?.ready && s !== "whole") return ["heat", "sound"].filter(k => rec[k] && count(k)).map(k => against(measured(s, k), twin.other.measured(shapes.indexOf(s), k), unit(k))).filter(Boolean).join("\n") || "no value now";
   const v = valuesOf(s), m = marksOf(s), heat = s.type === "point" ? v.hot : s === "whole" || m.hot && m.cold ? v.hot && `${v.cold.replace(/ °C$/, "")} to ${v.hot}` : v[m.hot ? "hot" : m.cold ? "cold" : m.avg ? "avg" : "hot"];
-  return [heat, v.loud].filter(Boolean).join(", ") || "no value now";
+  return [heat, v.loud].filter(Boolean).join(", ") || s !== "whole" && lostNow(s) || "no value now";
 };
 function listShapes() {
   if ($("p-measure").hidden || !rec) return;
@@ -2405,6 +2505,9 @@ function placePage() {
   }
 }
 function showPage() {
+  const on = opened !== "whole" && carrier(opened), by = opened !== "whole" && isRide(opened) && rideOf(opened).by, lost = opened !== "whole" && lostNow(opened);
+  const text = [on ? `Moves with ${on.p.name}` : by ? { camera: "Goes by the camera picture", heat: "Goes by the heat picture", sound: "Goes by the loudest place", none: "Nothing to go by here" }[by.kind] || "" : "", lost && by?.kind !== "none" ? sentence(lost) : ""].filter(Boolean).join(". ");
+  $("pl-by").hidden = !text; put($("pl-by"), text);
   const v = valuesOf(opened), m = marksOf(opened);
   for (const b of $("pl-vals").children) { const k = b.dataset.mark; put(b.querySelector("b"), v[k] || "none"); b.ariaPressed = !b.disabled && !!m[k]; }
   $("pl-bell").classList.toggle("on", P.watches(goal())); $("pl-bell").classList.toggle("now", rings.has(opened === "whole" ? null : opened));
@@ -2414,7 +2517,7 @@ $("pl-back").onclick = () => openPlace(null);
 $("pl-name").oninput = e => { if (opened !== "whole") rename(opened, e.target.value); };
 $("pl-zoom").onclick = () => { selected = seenAs = opened; closeUp(); };
 $("pl-del").onclick = () => { removeShape(opened); openPlace(null); };
-$("pl-follow").onchange = e => { const s = opened; settle(s); s.follow = e.target.checked; keep(); };
+$("pl-follow").onchange = e => { const s = opened, on = e.target.checked; if (!on) letGo(s); settle(s); s.follow = on; delete s.fixes; if (on) putRight(s, { ...s, seen: true }); forget(); keep(); };
 $("p-measure").addEventListener("toggle", () => { if (small()) resize(false); }, true); // a part that opens makes the sheet higher
 // The same two bars by keyboard: up and down move, with Shift they widen or narrow.
 const bar = (id, change) => { $(id).onkeydown = e => { const way = { ArrowUp: 1, ArrowDown: -1 }[e.key]; if (!way || !rec || busy) return; e.preventDefault(); e.stopPropagation(); change(way, e.shiftKey); dirty = true; }; };
@@ -2512,7 +2615,7 @@ $("report").onclick = async () => {
   page.document.body.textContent = "Writing the report...";
   const back = film.app.snapshot(), chosen = selected, jpeg = c => c.toDataURL("image/jpeg", 0.88), still = stood(), app = film.app, what = findWhat;
   try {
-    play(false); findWhat = "all"; lookAround();
+    play(false); await paths.ready(); findWhat = "all"; lookAround();
     const { list } = finds;
     if (now < 0.05 && list.length) { now = list[0].t; await app.picture(); } // nothing chosen yet: show the first find
     const places = [], table = [["At " + now.toFixed(2) + " s", "Highest", "Lowest", "Average"], ...shapes.flatMap(s => ["heat", "sound"].filter(k => rec[k]).map(k => { const v = statsAt(s, indexNear(now, k), k); return [`${s.name}, ${k}`, ...(s.type === "point" ? [v.max] : [v.max, v.min, v.avg]).map(x => show(x, k)), ...(s.type === "point" ? ["", ""] : [])]; }))];
@@ -2541,8 +2644,9 @@ $("report").onclick = async () => {
   busy = false; findWhat = what; resize(false); app.apply(back); lookAround(); selected = chosen; dirty = true;
 };
 const csv = text => new Blob([text], { type: "text/csv" });
-$("csv").onclick = () => { // a row for each picture of the layer in front, with what the other layer had at that time
+$("csv").onclick = async () => { // a row for each picture of the layer in front, with what the other layer had at that time
   if (!rec || !count()) return;
+  if (paths.busy) { const r = rec; say("Finding the path of what moves...", "wait"); await paths.ready(); if (rec !== r) return; say(""); }
   const cell = t => `"${t.replaceAll('"', '""')}"`, f = v => Number.isFinite(v) ? v.toFixed(2) : "", kinds = [rec.kind, rec.kind === "heat" ? "sound" : "heat"].filter(k => rec[k] && count(k));
   const columns = kinds.flatMap(k => {
     const at = i => k === rec.kind ? i : indexNear(timeOf(i), k), { real } = grid(k);
@@ -2637,7 +2741,7 @@ function tops() {
 }
 // How much of the time with a clear sound its loudest place is inside a mark.
 function shareOf(s) {
-  const list = tops(), fixed = s.follow && !flatType(s) ? null : new Set(cellsOn(s, 0, "sound"));
+  const list = tops(), fixed = moves(s) ? null : new Set(cellsOn(s, 0, "sound"));
   let clear = 0, here = 0;
   list.forEach((c, i) => { if (c >= 0) { clear++; if (fixed ? fixed.has(c) : cellsOn(s, i, "sound").includes(c)) here++; } });
   return clear ? here / clear : NaN;
@@ -2861,6 +2965,7 @@ film = new Film({
     await cameraPicture(now);
     updateCamera();
   },
+  async paths(tell) { if (paths.busy) tell("Finding the path of what moves..."); await paths.ready(); }, // of every place that moves
   busy(on) { busy = on; dirty = true; for (const e of document.querySelectorAll("header, #rail, #view, #zoom, footer, .pop")) e.inert = on; if (!on) layout(); },
   size(w, h) { if (w) stage.resize(w, h, 0, 0, 0, 0, 1, true); else { const was = busy; busy = false; resize(false); busy = was; } },
 });
@@ -2969,6 +3074,7 @@ function aFrame(t) {
     if (now >= until()) { now = until(); play(false); }
   }
   if (busy) return;
+  if (rec) sweep();
   film.step(dt); twin?.follow();
   if (t < gliding) dirty = true; // the scales at the sides are drawn at each size they pass
   if (!dirty && !stage.move && !Object.values(stage.held).some(Boolean)) return;

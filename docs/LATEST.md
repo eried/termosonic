@@ -1,8 +1,26 @@
 # New in 0.9
 
-What changed since 0.9.0, up to 0.9.21. Each picture was taken on 2026-12-21. PC pictures: the page at 1440 × 860 in Edge. Phone
+What changed since 0.9.0, up to 0.9.23. Each picture was taken on 2026-12-21. PC pictures: the page at 1440 × 860 in Edge. Phone
 pictures: the Android app on an emulator (Android 16). Live on the PC was played back from files made from the built-in example; Live on the phone used the
 emulator's own test camera and microphone. Nothing in them was measured.
+
+## 0.9.23: places that go along with a moving platform
+
+![A platform with two motors: the box stays on it while it moves and turns, and both circles stay on their motors](pictures/platform.png)
+
+- Draw a box around a platform and turn on Move with it. Every point, line, box and circle inside rides along, so two motors on it cannot be mixed up. It follows sliding, turning and coming closer.
+- It goes by the camera picture. Without one, or where the box is outside of it, by the heat picture. By sound only when there is nothing else, and only while one place is clearly the loudest.
+- When the platform is out of sight, the box and all places on it are dashed and say "not seen". Their graphs have a gap and their alarms stay quiet. They go on when it is back.
+- Moving or changing the box by hand counts from that moment on. If it was lost or is put on another place, what is inside goes with it. If only its edges change, the places inside stay where they are.
+- It works in recordings and in Live, and goes on when Record is pressed.
+- After Undo, a tap on a place in the list did nothing. Fixed.
+- Two things that each move by themselves and meet are not handled yet: use one box for each and do not trust them after they met.
+- The picture above is a computed recording. With real cameras: UNVERIFIED. The speed on a phone: UNVERIFIED.
+
+## 0.9.22: saving
+
+- "Could not save your changes: Failed to fetch" is fixed. On Windows it came when another program, such as a virus scanner, had the file open at that moment, or when two saves met. The app now waits and tries again by itself.
+- If it still cannot save, the message says why and has Try again.
 
 ## 0.9.21: Places, each with its own marks and alarm
 

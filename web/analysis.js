@@ -5,7 +5,20 @@ const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
 
 // ---------- shapes ----------
 // A shape has a type (point, line, box, ellipse) and two corners a and b, as parts (u, v) of the layer from its top left.
-export function cells({ type, a, b }, w, h) {
+// turn: a box or ellipse turned about its middle, as it is seen (a layer is 4 wide and 3 high). free: what is outside the
+// layer has no cells, instead of those at its border.
+export function cells(s, w, h) {
+  const { type, a, b, turn, free } = s;
+  if (free && (type === "point" || type === "line")) return cellsOver(s, w, h, ASIS, false);
+  if (free || turn) {
+    const hu = Math.abs(a.u - b.u) / 2 + 0.4999 / w, hv = Math.abs(a.v - b.v) / 2 + 0.4999 / h, mu = (a.u + b.u) / 2, mv = (a.v + b.v) / 2, back = spun(-(turn || 0)), list = [];
+    const c = Math.abs(Math.cos(turn || 0)), n = Math.abs(Math.sin(turn || 0)), wide = hu * c + hv * 0.75 * n, high = hu * n / 0.75 + hv * c;
+    for (let y = Math.max(0, Math.floor((mv - high) * h)); y <= Math.min(h - 1, Math.floor((mv + high) * h)); y++) for (let x = Math.max(0, Math.floor((mu - wide) * w)); x <= Math.min(w - 1, Math.floor((mu + wide) * w)); x++) {
+      const [du, dv] = back((x + 0.5) / w - mu, (y + 0.5) / h - mv);
+      if (type === "box" ? Math.abs(du) < hu && Math.abs(dv) < hv : (du / hu) ** 2 + (dv / hv) ** 2 <= 1) list.push(y * w + x);
+    }
+    return list;
+  }
   const cx = u => clamp(Math.floor(u * w), 0, w - 1), cy = v => clamp(Math.floor(v * h), 0, h - 1);
   if (type === "point") return [cy(a.v) * w + cx(a.u)];
   if (type === "line") {
@@ -19,6 +32,23 @@ export function cells({ type, a, b }, w, h) {
   return list;
 }
 
+// A step (du, dv) on a layer after a turn.
+const spun = turn => { const c = Math.cos(turn), s = Math.sin(turn); return (du, dv) => [du * c - dv * 0.75 * s, du * s / 0.75 + dv * c]; };
+// The outline of a shape: places (u, v) one after the other. The corners a and b of a box are at 0 and 26, those of a circle at 30 and 6.
+export function outline({ type, a, b, turn }) {
+  const out = [], mu = (a.u + b.u) / 2, mv = (a.v + b.v) / 2, at = turn ? spun(turn) : (x, y) => [x, y], put = (u, v) => { const [x, y] = at(u - mu, v - mv); out.push({ u: mu + x, v: mv + y }); };
+  if (type === "point") return [{ ...a }];
+  if (type === "line") for (let n = 0; n <= 48; n++) out.push({ u: a.u + (b.u - a.u) * n / 48, v: a.v + (b.v - a.v) * n / 48 });
+  else if (type === "ellipse") for (let n = 0; n <= 48; n++) { const w = n / 24 * Math.PI; put(mu + (b.u - a.u) / 2 * Math.cos(w), mv + (b.v - a.v) / 2 * Math.sin(w)); }
+  else for (const [x0, y0, x1, y1] of [[a.u, a.v, b.u, a.v], [b.u, a.v, b.u, b.v], [b.u, b.v, a.u, b.v], [a.u, b.v, a.u, a.v]]) for (let n = 0; n <= 12; n++) put(x0 + (x1 - x0) * n / 12, y0 + (y1 - y0) * n / 12);
+  return out;
+}
+// Corner o of a turned shape stays, the other one goes to p: the corners as they are before the turn.
+export function pulled(o, p, turn, change = (o, p) => p) {
+  if (!turn) return [o, change(o, p)];
+  const on = spun(turn), [du, dv] = spun(-turn)(p.u - o.u, p.v - o.v), q = change(o, { u: o.u + du, v: o.v + dv }), [x, y] = on(q.u - o.u, q.v - o.v), hu = (q.u - o.u) / 2, hv = (q.v - o.v) / 2, mu = o.u + x / 2, mv = o.v + y / 2;
+  return [{ u: mu - hu, v: mv - hv }, { u: mu + hu, v: mv + hv }];
+}
 // Lowest, highest and average over cells. Cells without a value are left out.
 export function stats(list, get) {
   let min = Infinity, max = -Infinity, sum = 0, n = 0, atMin = -1, atMax = -1;
@@ -32,69 +62,6 @@ export function stats(list, get) {
   return n ? { min, max, avg: sum / n, atMin, atMax, n } : { min: NaN, max: NaN, avg: NaN, atMin, atMax, n };
 }
 
-// Where a box or ellipse goes when it follows what is hot (or loud) in it: one shift [du, dv] per frame, zero at `start`.
-// It looks a bit around itself and moves to the centre of the upper half of the values. Below `least` contrast it waits.
-export function follow(shape, frames, start, w, h, least) {
-  const size = { u: Math.abs(shape.b.u - shape.a.u), v: Math.abs(shape.b.v - shape.a.v) }, mid = { u: (shape.a.u + shape.b.u) / 2, v: (shape.a.v + shape.b.v) / 2 };
-  const grow = { u: Math.max(size.u * 0.25, 2 / w), v: Math.max(size.v * 0.25, 2 / h) }, path = new Array(frames.length);
-  const centre = (f, at) => {
-    const list = cells({ type: "box", a: { u: at.u - size.u / 2 - grow.u, v: at.v - size.v / 2 - grow.v }, b: { u: at.u + size.u / 2 + grow.u, v: at.v + size.v / 2 + grow.v } }, w, h);
-    const s = stats(list, p => f[p]);
-    if (!(s.max - s.min >= least)) return at;
-    const limit = (s.max + s.min) / 2;
-    let sum = 0, x = 0, y = 0;
-    for (const p of list) { const g = f[p] - limit; if (g > 0) { sum += g; x += g * (p % w + 0.5); y += g * (Math.floor(p / w) + 0.5); } }
-    return { u: clamp(x / sum / w, size.u / 2, 1 - size.u / 2), v: clamp(y / sum / h, size.v / 2, 1 - size.v / 2) };
-  };
-  let home = mid;
-  for (const step of [1, -1]) {
-    let at = mid;
-    for (let i = start; i >= 0 && i < frames.length; i += step) {
-      const to = centre(frames[i], at);
-      if (i === start) { home = at = to; path[i] = [0, 0]; continue; } // keeps the distance between box and hot spot
-      at = { u: (at.u + 2 * to.u) / 3, v: (at.v + 2 * to.v) / 3 };
-      path[i] = [at.u - home.u, at.v - home.v];
-    }
-  }
-  return path;
-}
-
-// Follows the thing inside a box or ellipse by its looks: where does the next picture match best? One shift [du, dv] per
-// frame, zero at `start`. Where nothing matches (the thing is gone) it waits and goes on when the thing is back near there.
-export function track(shape, frames, start, w, h, reach = 10) {
-  const path = new Array(frames.length), all = cells(shape, w, h), skip = Math.max(1, Math.floor(all.length / 500)), spots = all.filter((_, i) => i % skip === 0).map(p => [p % w, Math.floor(p / w)]), n = spots.length;
-  const xs = spots.map(p => p[0]), ys = spots.map(p => p[1]), room = [-Math.min(...xs), w - 1 - Math.max(...xs), -Math.min(...ys), h - 1 - Math.max(...ys)];
-  const look = (f, x, y) => { const v = new Float32Array(n); let m = 0; for (let i = 0; i < n; i++) m += v[i] = f[(ys[i] + y) * w + xs[i] + x]; m /= n; let s = 0; for (let i = 0; i < n; i++) { v[i] -= m; s += v[i] * v[i]; } return { v, s: Math.sqrt(s), m }; };
-  const first = look(frames[start], 0, 0);
-  for (const step of [1, -1]) {
-    let x = 0, y = 0, like = first;
-    for (let i = start; i >= 0 && i < frames.length; i += step) {
-      if (i !== start) {
-        let best = -1, bx = x, by = y;
-        const tried = new Set(), test = (a, b) => {
-          if (a < room[0] || a > room[1] || b < room[2] || b > room[3] || tried.has(a * 1000 + b)) return;
-          tried.add(a * 1000 + b);
-          const c = look(frames[i], a, b);
-          if (c.s < like.s * 0.3) return; // too flat to be the same thing
-          let sum = 0; for (let k = 0; k < n; k++) sum += c.v[k] * like.v[k];
-          const score = sum / (c.s * like.s) - 0.002 * Math.hypot(a - x, b - y);
-          if (score > best) { best = score; bx = a; by = b; }
-        };
-        for (let a = -reach; a <= reach; a += 2) for (let b = -reach; b <= reach; b += 2) test(x + a, y + b);
-        const cx = bx, cy = by;
-        for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) test(cx + a, cy + b);
-        if (best > 0.6) {
-          x = bx; y = by;
-          const c = look(frames[i], x, y), v = new Float32Array(n); // learn slowly, and never forget the first look
-          let s = 0; for (let k = 0; k < n; k++) { v[k] = 0.9 * like.v[k] + 0.07 * c.v[k] + 0.03 * first.v[k]; s += v[k] * v[k]; }
-          like = { v, s: Math.sqrt(s) };
-        }
-      }
-      path[i] = [x / w, y / h];
-    }
-  }
-  return path;
-}
 // How the heat picture lies on the camera picture, as a 3 x 3 matrix by rows. Both in parts of the width from their middle, y
 // down. pull: how far each corner (top left, top right, bottom right, bottom left) is moved, before size, angle and shift.
 export const CORNERS = [[-0.5, -0.375], [0.5, -0.375], [0.5, 0.375], [-0.5, 0.375]];
@@ -133,7 +100,7 @@ export const bridge = (align, toHeat, free = false) => {
 };
 // The cells that a shape drawn on one layer covers on the other one, which has w x h cells. toHeat: the other one is heat.
 export function cellsOver(s, w, h, align, toHeat) {
-  const there = bridge(align, toHeat, true), back = bridge(align, !toHeat, true), { a, b } = s;
+  const there = bridge(align, toHeat, true), back = bridge(align, !toHeat, true), { a, b, turn } = s;
   const cell = q => q && q.u >= 0 && q.v >= 0 && q.u < 1 && q.v < 1 ? Math.floor(q.v * h) * w + Math.floor(q.u * w) : -1;
   if (s.type === "point") return [cell(there(a.u, a.v))].filter(p => p >= 0);
   if (s.type === "line") {
@@ -141,17 +108,26 @@ export function cellsOver(s, w, h, align, toHeat) {
     return [...new Set(Array.from({ length: n + 1 }, (_, i) => cell(there(a.u + (b.u - a.u) * i / n, a.v + (b.v - a.v) * i / n))))].filter(x => x >= 0);
   }
   const u0 = Math.min(a.u, b.u), u1 = Math.max(a.u, b.u), v0 = Math.min(a.v, b.v), v1 = Math.max(a.v, b.v), mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
-  const around = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(q => there(...q)).filter(Boolean), list = [];
+  const way = spun(turn || 0), home = spun(-(turn || 0));
+  const around = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(q => { if (turn) { const [x, y] = way(q[0] - mu, q[1] - mv); q = [mu + x, mv + y]; } return there(...q); }).filter(Boolean), list = [];
   if (!around.length) return list;
   const us = around.map(q => q.u * w), vs = around.map(q => q.v * h);
   for (let y = Math.max(0, Math.floor(Math.min(...vs))); y < Math.min(h, Math.ceil(Math.max(...vs))); y++) for (let x = Math.max(0, Math.floor(Math.min(...us))); x < Math.min(w, Math.ceil(Math.max(...us))); x++) {
     const q = back((x + 0.5) / w, (y + 0.5) / h);
+    if (q && turn) { const [x, y] = home(q.u - mu, q.v - mv); q.u = mu + x; q.v = mv + y; }
     if (q && q.u >= u0 && q.u <= u1 && q.v >= v0 && q.v <= v1 && (s.type === "box" || ((q.u - mu) / (u1 - mu || 1)) ** 2 + ((q.v - mv) / (v1 - mv || 1)) ** 2 <= 1)) list.push(y * w + x);
   }
   if (!list.length) { const p = cell(there(mu, mv)); if (p >= 0) list.push(p); } // smaller than one cell
   return list;
 }
 export const across = ({ u, v }, align, toHeat) => bridge(align, toHeat)(u, v);
+// A shape after the wall moved by matrix m under it. layer: how its layer lies on the wall.
+export function carried(s, m, layer) {
+  const x = times(turnedBack(layer), times(m, layer)), at = (u, v) => { const q = through(x, u - 0.5, (v - 0.5) * 0.75); return q ? { u: q[0] + 0.5, v: q[1] / 0.75 + 0.5 } : { u: -9, v: -9 }; };
+  if (s.type === "point" || s.type === "line") return { ...s, a: at(s.a.u, s.a.v), b: at(s.b.u, s.b.v), free: true };
+  const mu = (s.a.u + s.b.u) / 2, mv = (s.a.v + s.b.v) / 2, c = at(mu, mv), d = at(mu + 0.01, mv), du = d.u - c.u, dv = (d.v - c.v) * 0.75, size = Math.hypot(du, dv) / 0.01, hu = (s.b.u - s.a.u) / 2 * size, hv = (s.b.v - s.a.v) / 2 * size;
+  return { ...s, a: { u: c.u - hu, v: c.v - hv }, b: { u: c.u + hu, v: c.v + hv }, turn: (s.turn || 0) + Math.atan2(dv, du), free: true };
+}
 export const moved = (s, d) => d ? { ...s, a: { u: s.a.u + d[0], v: s.a.v + d[1] }, b: { u: s.b.u + d[0], v: s.b.v + d[1] } } : s;
 
 // Stretches of time where test(i) holds. Breaks under `join` seconds do not split one.
@@ -309,7 +285,8 @@ export function tidy(s) {
   const out = { ...s };
   out.align = tidyPlace(s.align);
   if (s.tracks) out.tracks = tidyTracks(s.tracks, tidyPlace);
-  out.shapes = list(s.shapes).filter(x => ["point", "line", "box", "ellipse"].includes(x.type) && at(x.a) && (x.type === "point" || at(x.b))).map((x, i) => ({ ...x, b: at(x.b) ? x.b : { ...x.a }, name: String(x.name || `Shape ${i + 1}`) }));
+  out.shapes = list(s.shapes).filter(x => ["point", "line", "box", "ellipse"].includes(x.type) && at(x.a) && (x.type === "point" || at(x.b))).map((x, i) => ({ ...x, b: at(x.b) ? x.b : { ...x.a }, name: String(x.name || `Shape ${i + 1}`),
+    ...("turn" in x ? { turn: num(x.turn) ? x.turn : 0 } : {}), ...("fixes" in x ? { fixes: list(x.fixes).filter(f => at(f.a) && at(f.b) && (num(f.from) || num(f.t))) } : {}) }));
   out.notes = list(s.notes).filter(n => num(n.t));
   if ("micAt" in s) out.micAt = at(s.micAt) && ["heat", "sound"].includes(s.micAt.layer) ? { u: s.micAt.u, v: s.micAt.v, layer: s.micAt.layer } : null;
   if (s.film) out.film = { ...s.film, format: ["16:9", "9:16", "1:1", "4:3"].includes(s.film.format) ? s.film.format : "16:9", captions: list(s.film.captions).filter(c => num(c.from) && num(c.to)),

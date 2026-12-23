@@ -12,6 +12,7 @@ import shutil
 import sys
 import zipfile
 import threading
+import time
 from datetime import datetime
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -88,6 +89,29 @@ def beside(folder: Path, name: str, ending: str) -> Path | None:
 def session_file(folder: Path, name: str) -> Path | None:
     """What the app keeps beside a recording: alignment, shapes, notes, video. The recorded files are never changed."""
     return beside(folder, name, ".stetho.json")
+
+
+saving = threading.Lock()  # one save at a time, in the order in which they came
+
+
+def put(file: Path, text: str, patience=2.0):
+    """Write a file whole or not at all. On Windows it cannot be replaced while another program (a virus scanner, a backup) reads it, so wait a bit."""
+    with saving:
+        part, until = file.with_suffix(".part"), time.monotonic() + patience
+        while True:
+            try:
+                part.write_text(text, encoding="utf-8")
+                part.replace(file)
+                return
+            except OSError as e:
+                if isinstance(e, PermissionError) and time.monotonic() < until:
+                    time.sleep(0.03)
+                    continue
+                try:
+                    part.unlink(missing_ok=True)
+                except OSError:
+                    pass  # it is held too; the next save writes over it
+                raise RuntimeError("another program has the file open" if isinstance(e, PermissionError) else "the disk did not take it. Is it full?") from None
 
 
 def throw_away(file: Path):
@@ -218,9 +242,7 @@ class Handler(SimpleHTTPRequestHandler):
                 body = json.loads(self.rfile.read(size))
                 if not isinstance(body, dict):
                     raise ValueError("not a session")
-                part = file.with_suffix(".part")
-                part.write_text(json.dumps(body, indent=1), encoding="utf-8")
-                part.replace(file)
+                put(file, json.dumps(body, indent=1))
                 return self.reply(b"ok", "text/plain")
             if path.startswith("/api/stream/"):
                 return self.take(path[len("/api/stream/"):], size)
